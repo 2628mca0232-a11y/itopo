@@ -13,6 +13,8 @@ IST = ZoneInfo("Asia/Kolkata")
 START_DATE = date(2026, 12, 24)
 END_DATE = date(2027, 1, 16)
 TRACKER_PATH = Path("streak_tracker.json")
+TARGET_HANDLE = "amandapki0"
+FORBIDDEN_HANDLE = "rajshekharil5g"
 
 BASELINE = {
     "target_handle": "@amandapki0",
@@ -133,6 +135,238 @@ def parse_dashboard(body_text: str, tracker: dict):
         tracker["days_to_bonus_8"] = int(m_bonus.group(1))
 
 
+def find_visible_in_frames(page, selectors):
+    for frame in [page.main_frame] + [f for f in page.frames if f != page.main_frame]:
+        for sel in selectors:
+            try:
+                locs = frame.locator(sel)
+                count = min(locs.count(), 8)
+                for i in range(count):
+                    loc = locs.nth(i)
+                    if loc.is_visible():
+                        ph = (loc.get_attribute("placeholder") or "").lower()
+                        if "search" in ph:
+                            continue
+                        return frame, loc, sel
+            except Exception:
+                continue
+    return None, None, None
+
+
+def log_visible_inputs(page, tag: str):
+    found = []
+    for idx, frame in enumerate(page.frames):
+        try:
+            locs = frame.locator("input, button")
+            count = min(locs.count(), 40)
+            for i in range(count):
+                el = locs.nth(i)
+                if not el.is_visible():
+                    continue
+                tag_name = el.evaluate("e => e.tagName.toLowerCase()")
+                if tag_name == "input":
+                    t = el.get_attribute("type") or "text"
+                    n = el.get_attribute("name") or ""
+                    i_id = el.get_attribute("id") or ""
+                    ph = el.get_attribute("placeholder") or ""
+                    found.append(f"f{idx}:input[type={t},id={i_id},name={n},ph={ph}]")
+                else:
+                    txt = (el.inner_text() or "").strip().replace("\n", " ")[:40]
+                    if any(k in txt.lower() for k in ("sign", "log", "email", "continue", "next", "submit", "verify")):
+                        found.append(f"f{idx}:button[{txt}]")
+        except Exception:
+            continue
+    print(f"[LOGIN:{tag}] url={page.url} | visible={'; '.join(found[:15])}")
+
+
+def detect_captcha(page) -> str:
+    for frame in page.frames:
+        f_url = (frame.url or "").lower()
+        if any(k in f_url for k in ("recaptcha", "turnstile", "hcaptcha", "challenges.cloudflare")):
+            return f"CAPTCHA iframe detected ({f_url[:60]})"
+    try:
+        txt = page.inner_text("body")[:2500].lower()
+        if "verify you are human" in txt or "just a moment" in txt or "cloudflare" in txt:
+            return "Cloudflare/human verification detected"
+    except Exception:
+        pass
+    return ""
+
+
+def has_sign_in_button(page) -> bool:
+    for sel in ("button:has-text('Sign In')", "a:has-text('Sign In')", "button:has-text('Sign in')", "a:has-text('Sign in')"):
+        try:
+            locs = page.locator(sel)
+            for i in range(min(locs.count(), 4)):
+                if locs.nth(i).is_visible():
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+def detect_handle(page) -> str:
+    try:
+        hrefs = page.eval_on_selector_all(
+            "a[href*='/user/'], a[href*='/profile/']",
+            "els => els.map(e => e.getAttribute('href') || '')",
+        )
+        for h in hrefs:
+            m = re.search(r"/(?:user|profile)/([A-Za-z0-9_.-]+)", h)
+            if m and m.group(1).lower() not in ("edit", "login", "settings"):
+                return m.group(1)
+    except Exception:
+        pass
+    return ""
+
+
+def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
+    handle = detect_handle(page)
+    if handle.lower() == FORBIDDEN_HANDLE:
+        return False, f"Signed into wrong account (@{handle}); skipped for safety"
+    if handle.lower() == TARGET_HANDLE or not has_sign_in_button(page):
+        return True, f"Already signed in{f' (@{handle})' if handle else ''}"
+
+    if not (email and password):
+        return False, "GFG_EMAIL/GFG_PASSWORD secrets not set"
+
+    log_visible_inputs(page, "before_click")
+    clicked = False
+    for sel in ("button:has-text('Sign In')", "a:has-text('Sign In')", "button:has-text('Sign in')", "a:has-text('Sign in')"):
+        try:
+            loc = page.locator(sel).first
+            if loc.is_visible():
+                loc.click(timeout=8000)
+                clicked = True
+                break
+        except Exception:
+            continue
+
+    page.wait_for_timeout(4000)
+    log_visible_inputs(page, "after_click")
+
+    email_selectors = [
+        "input#luser",
+        "input[name='user']",
+        "input[type='email']",
+        "input[placeholder*='email' i]",
+        "input[placeholder*='username' i]",
+        "input[name*='email' i]",
+        "input[name*='user' i]",
+        "input[autocomplete='username']",
+        "input[autocomplete='email']",
+        "[role='dialog'] input[type='text']",
+        "form input[type='text']",
+    ]
+    pass_selectors = [
+        "input#password",
+        "input[type='password']",
+        "input[name*='pass' i]",
+        "input[placeholder*='password' i]",
+    ]
+    email_step_btns = [
+        "button:has-text('Continue with Email')",
+        "button:has-text('Sign in with Email')",
+        "button:has-text('Login with Email')",
+        "a:has-text('Continue with Email')",
+        "a:has-text('Sign in with Email')",
+    ]
+
+    frame, email_loc, matched_sel = find_visible_in_frames(page, email_selectors)
+    if not email_loc:
+        _, btn_loc, _ = find_visible_in_frames(page, email_step_btns)
+        if btn_loc:
+            btn_loc.click(timeout=6000)
+            page.wait_for_timeout(2500)
+            log_visible_inputs(page, "after_email_btn")
+            frame, email_loc, matched_sel = find_visible_in_frames(page, email_selectors)
+
+    captcha_msg = detect_captcha(page)
+    if not email_loc:
+        return False, f"Login form not found ({captcha_msg or f'clicked={clicked}'})"
+
+    print(f"[LOGIN] Filling email via selector: {matched_sel}")
+    email_loc.click(timeout=5000)
+    email_loc.fill(email, timeout=8000)
+    page.wait_for_timeout(800)
+
+    p_frame, pass_loc, pass_sel = find_visible_in_frames(page, pass_selectors)
+    if not pass_loc:
+        next_btns = [
+            "button:has-text('Continue')",
+            "button:has-text('Next')",
+            "button[type='submit']",
+        ]
+        _, next_loc, next_sel = find_visible_in_frames(page, next_btns)
+        if next_loc:
+            print(f"[LOGIN] Clicking step-1 button: {next_sel}")
+            next_loc.click(timeout=6000)
+            page.wait_for_timeout(3000)
+            log_visible_inputs(page, "after_next")
+            p_frame, pass_loc, pass_sel = find_visible_in_frames(page, pass_selectors)
+
+    if not pass_loc:
+        captcha_msg = detect_captcha(page)
+        return False, f"Password field not found ({captcha_msg or 'check logs'})"
+
+    print(f"[LOGIN] Filling password via selector: {pass_sel}")
+    pass_loc.click(timeout=5000)
+    pass_loc.fill(password, timeout=8000)
+    page.wait_for_timeout(800)
+
+    captcha_msg = detect_captcha(page)
+    if captcha_msg:
+        print(f"[LOGIN] Notice before submit: {captcha_msg}")
+
+    submit_selectors = [
+        "button.signinButton",
+        "button[type='submit']:has-text('Sign In')",
+        "button[type='submit']:has-text('Sign in')",
+        "button[type='submit']:has-text('Log In')",
+        "button[type='submit']:has-text('Login')",
+        "button[type='submit']",
+        "[role='dialog'] button:has-text('Sign In')",
+        "[role='dialog'] button:has-text('Sign in')",
+        "form button:has-text('Sign In')",
+        "form button:has-text('Sign in')",
+        "input[type='submit']",
+    ]
+    submitted_click = False
+    for sel in submit_selectors:
+        try:
+            locs = p_frame.locator(sel)
+            for i in range(min(locs.count(), 4)):
+                loc = locs.nth(i)
+                if loc.is_visible():
+                    print(f"[LOGIN] Clicking submit via: {sel}")
+                    loc.click(timeout=8000)
+                    submitted_click = True
+                    break
+            if submitted_click:
+                break
+        except Exception:
+            continue
+
+    if not submitted_click:
+        print("[LOGIN] Pressing Enter in password field")
+        pass_loc.press("Enter")
+
+    page.wait_for_timeout(7000)
+    if "problem-of-the-day" not in page.url:
+        page.goto("https://www.geeksforgeeks.org/problem-of-the-day", wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(4000)
+
+    log_visible_inputs(page, "post_submit")
+    handle = detect_handle(page)
+    if handle.lower() == FORBIDDEN_HANDLE:
+        return False, f"Signed into wrong account (@{handle}); skipped for safety"
+    if handle.lower() == TARGET_HANDLE or not has_sign_in_button(page):
+        return True, f"Signed in via GFG_EMAIL/GFG_PASSWORD{f' (@{handle})' if handle else ''}"
+
+    captcha_msg = detect_captcha(page)
+    return False, f"Sign-in did not complete ({captcha_msg or 'Sign In button still visible; check workflow logs'})"
+
+
 def main():
     today = datetime.now(IST).date()
     streak_day = (today - START_DATE).days + 1
@@ -145,6 +379,7 @@ def main():
 
     email = os.getenv("GFG_EMAIL", "").strip()
     password = os.getenv("GFG_PASSWORD", "").strip()
+    logged_in = False
     login_status = "Credentials not configured"
     submitted = False
     already_solved = tracker.get("last_solved_date") == str(today)
@@ -153,33 +388,37 @@ def main():
     verdict_note = "Already solved today per tracker." if already_solved else "Pending"
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(viewport={"width": 1440, "height": 900})
-        page = context.new_page()
+        browser = p.chromium.launch(
+            headless=True,
+            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+        )
+        context = browser.new_context(
+            viewport={"width": 1440, "height": 900},
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            locale="en-IN",
+            timezone_id="Asia/Kolkata",
+        )
+        context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
 
+        cookies_raw = os.getenv("GFG_COOKIES", "").strip()
+        if cookies_raw:
+            try:
+                cookies = json.loads(cookies_raw)
+                if isinstance(cookies, list):
+                    context.add_cookies(cookies)
+                    print(f"[LOGIN] Loaded {len(cookies)} cookies from GFG_COOKIES")
+            except Exception as e:
+                print(f"[LOGIN] Failed to parse GFG_COOKIES: {type(e).__name__}")
+
+        page = context.new_page()
         page.goto("https://www.geeksforgeeks.org/problem-of-the-day", wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(4000)
 
-        if email and password:
-            sign_in_btn = page.locator("button:has-text('Sign In'), a:has-text('Sign In')").first
-            if sign_in_btn.is_visible():
-                try:
-                    sign_in_btn.click()
-                    page.wait_for_timeout(2500)
-                    page.fill("input[type='email'], input[name='user'], input[placeholder*='email' i], input[placeholder*='username' i]", email)
-                    page.fill("input[type='password']", password)
-                    page.locator("button[type='submit'], button:has-text('Sign In')").last.click()
-                    page.wait_for_timeout(6000)
-                    if not page.locator("button:has-text('Sign In'), a:has-text('Sign In')").first.is_visible():
-                        login_status = "Signed in via GFG_EMAIL/GFG_PASSWORD"
-                    else:
-                        login_status = "Sign-in button still visible (possible CAPTCHA or auth check)"
-                except Exception as e:
-                    login_status = f"Login failed/CAPTCHA ({type(e).__name__})"
-            else:
-                login_status = "Already signed in"
-        else:
-            login_status = "GFG_EMAIL/GFG_PASSWORD secrets not set"
+        try:
+            logged_in, login_status = attempt_login(page, email, password)
+        except Exception as e:
+            logged_in = False
+            login_status = f"Login error ({type(e).__name__}: {str(e)[:120]})"
 
         hub_text = page.inner_text("body")
         parse_dashboard(hub_text, tracker)
@@ -205,7 +444,7 @@ def main():
                 break
 
         prob_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
-        if "Solved" in prob_body[:600] and login_status.startswith(("Signed in", "Already signed")):
+        if "Solved" in prob_body[:600] and logged_in:
             already_solved = True
             verdict_note = "Confirmed Solved on GeeksforGeeks."
 
@@ -251,7 +490,7 @@ def main():
 
                 verdict_note = "Local tests passed." if local_ok else f"Local test failed: {last_err[:200]}"
 
-                if local_ok and email and password and not page.locator("button:has-text('Sign In')").first.is_visible():
+                if local_ok and logged_in:
                     try:
                         editor = page.locator(".ace_text-input, .monaco-editor textarea").first
                         editor.click(force=True)

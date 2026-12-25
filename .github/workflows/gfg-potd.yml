@@ -11,7 +11,7 @@ permissions:
 jobs:
   solve-potd:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -27,6 +27,24 @@ jobs:
           pip install playwright openai
           playwright install chromium
           playwright install-deps chromium
+
+      - name: Start Built-in Ollama (qwen3.5:4b) when no external LLM key is set
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+        run: |
+          if [ -z "$LLM_API_KEY" ]; then
+            MODEL="${LLM_MODEL:-qwen3.5:4b}"
+            curl -fsSL https://ollama.com/install.sh | sh
+            if ! ollama list > /dev/null 2>&1; then
+              nohup ollama serve > /tmp/ollama.log 2>&1 &
+              for i in $(seq 1 30); do
+                ollama list > /dev/null 2>&1 && break
+                sleep 1
+              done
+            fi
+            ollama pull "$MODEL"
+          fi
 
       - name: Run Daily GFG POTD Bot
         env:

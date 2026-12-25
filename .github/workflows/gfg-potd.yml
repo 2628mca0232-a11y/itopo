@@ -1,0 +1,46 @@
+name: Daily GFG POTD Automation
+
+on:
+  schedule:
+    - cron: '30 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  solve-potd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Playwright & OpenAI SDK
+        run: |
+          pip install playwright openai
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Run Daily GFG POTD Bot
+        env:
+          GFG_EMAIL: ${{ secrets.GFG_EMAIL }}
+          GFG_PASSWORD: ${{ secrets.GFG_PASSWORD }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+        run: python scripts/run_potd.py
+
+      - name: Commit updated tracker, solutions, posts & screenshots
+        run: |
+          git config user.name "gfg-potd-bot"
+          git config user.email "actions@github.com"
+          git add streak_tracker.json solutions/ tests/ posts/ screenshots/ || true
+          git diff --staged --quiet || git commit -m "chore: daily GFG POTD update ($(date -u +'%Y-%m-%d'))"
+          git push

@@ -618,7 +618,7 @@ def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_te
         print(f"[COMPILE] Attempt {c_attempt}: ok={compile_ok} | {compile_msg}", flush=True)
 
         if compile_ok:
-           vis_exact = page.locator("button:text-is('Submit'):visible")
+            vis_exact = page.locator("button:text-is('Submit'):visible")
             vis_any = page.locator("button:has-text('Submit'):visible")
             submit_btn = vis_exact.first if vis_exact.count() > 0 else (vis_any.first if vis_any.count() > 0 else page.locator("button:has-text('Submit')").last)
             try:

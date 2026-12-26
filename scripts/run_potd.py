@@ -110,7 +110,7 @@ def ask_llm(prompt: str) -> str:
 
 def extract_code_block(text: str) -> str:
     blocks = re.findall(r"```(?:python3?|py)?\s*(.*?)```", text, re.S)
-    if blocks:
+    if blocks:code = blocks[-1].strip() if blocks else text.strip()
         return blocks[-1].strip()
     return text.strip()
 

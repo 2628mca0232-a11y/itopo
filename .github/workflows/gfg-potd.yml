@@ -4,6 +4,7 @@ on:
   schedule:
     - cron: '17 3 * * *' # 8:47 AM IST (off-peak primary)
     - cron: '13 4 * * *' # 9:43 AM IST (automatic backup)
+    - cron: '30 9 * * *' # 3:00 PM IST (retry if still unsolved)
   workflow_dispatch:
 
 permissions:

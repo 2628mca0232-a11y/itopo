@@ -15,6 +15,7 @@ END_DATE = date(2027, 1, 16)
 TRACKER_PATH = Path("streak_tracker.json")
 TARGET_HANDLE = "amandapki0"
 FORBIDDEN_HANDLE = "rajshekharil5g"
+DEFAULT_MODEL = "qwen2.5-coder:7b"
 
 BASELINE = {
     "target_handle": "@amandapki0",
@@ -43,7 +44,7 @@ def ollama_base() -> str:
 
 
 def write_summary(markdown_text: str):
-    print(markdown_text)
+    print(markdown_text, flush=True)
     summary_file = os.getenv("GITHUB_STEP_SUMMARY")
     if summary_file:
         with open(summary_file, "a", encoding="utf-8") as f:
@@ -59,7 +60,7 @@ def load_tracker():
 def check_llm_status() -> str:
     base_url = os.getenv("LLM_BASE_URL", "").strip()
     api_key = os.getenv("LLM_API_KEY", "").strip()
-    model = os.getenv("LLM_MODEL", "").strip() or "qwen3.5:4b"
+    model = os.getenv("LLM_MODEL", "").strip() or DEFAULT_MODEL
     if base_url and api_key:
         return f"External OpenAI-compatible API ({model})"
     try:
@@ -74,7 +75,7 @@ def check_llm_status() -> str:
 def ask_llm(prompt: str) -> str:
     base_url = os.getenv("LLM_BASE_URL", "").strip()
     api_key = os.getenv("LLM_API_KEY", "").strip()
-    model = os.getenv("LLM_MODEL", "").strip() or "qwen3.5:4b"
+    model = os.getenv("LLM_MODEL", "").strip() or DEFAULT_MODEL
 
     if base_url and api_key:
         from openai import OpenAI
@@ -82,31 +83,36 @@ def ask_llm(prompt: str) -> str:
         res = client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.2,
+            temperature=0.15,
         )
         return res.choices[0].message.content.strip()
 
-    payload = json.dumps({
+    body = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
-        "think": False,
-        "options": {"num_ctx": 8192, "temperature": 0.2},
-    }).encode("utf-8")
+        "options": {"num_ctx": 8192, "temperature": 0.15},
+    }
+    if "qwen3" in model.lower():
+        body["think"] = False
+
+    payload = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
         f"{ollama_base()}/api/chat",
         data=payload,
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=240) as resp:
+    with urllib.request.urlopen(req, timeout=360) as resp:
         data = json.loads(resp.read().decode("utf-8"))
         return data["message"]["content"].strip()
 
 
 def extract_code_block(text: str) -> str:
-    m = re.search(r"```(?:python3?|py)?\s*(.*?)```", text, re.S)
-    return m.group(1).strip() if m else text.strip()
+    blocks = re.findall(r"```(?:python3?|py)?\s*(.*?)```", text, re.S)
+    if blocks:
+        return blocks[-1].strip()
+    return text.strip()
 
 
 def slug_to_title(url: str) -> str:
@@ -177,7 +183,7 @@ def log_visible_inputs(page, tag: str):
                         found.append(f"f{idx}:button[{txt}]")
         except Exception:
             continue
-    print(f"[LOGIN:{tag}] url={page.url} | visible={'; '.join(found[:15])}")
+    print(f"[LOGIN:{tag}] url={page.url} | visible={'; '.join(found[:15])}", flush=True)
 
 
 def detect_captcha(page) -> str:
@@ -286,7 +292,7 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
     if not email_loc:
         return False, f"Login form not found ({captcha_msg or f'clicked={clicked}'})"
 
-    print(f"[LOGIN] Filling email via selector: {matched_sel}")
+    print(f"[LOGIN] Filling email via selector: {matched_sel}", flush=True)
     email_loc.click(timeout=5000)
     email_loc.fill(email, timeout=8000)
     page.wait_for_timeout(800)
@@ -300,7 +306,7 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
         ]
         _, next_loc, next_sel = find_visible_in_frames(page, next_btns)
         if next_loc:
-            print(f"[LOGIN] Clicking step-1 button: {next_sel}")
+            print(f"[LOGIN] Clicking step-1 button: {next_sel}", flush=True)
             next_loc.click(timeout=6000)
             page.wait_for_timeout(3000)
             log_visible_inputs(page, "after_next")
@@ -310,14 +316,14 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
         captcha_msg = detect_captcha(page)
         return False, f"Password field not found ({captcha_msg or 'check logs'})"
 
-    print(f"[LOGIN] Filling password via selector: {pass_sel}")
+    print(f"[LOGIN] Filling password via selector: {pass_sel}", flush=True)
     pass_loc.click(timeout=5000)
     pass_loc.fill(password, timeout=8000)
     page.wait_for_timeout(800)
 
     captcha_msg = detect_captcha(page)
     if captcha_msg:
-        print(f"[LOGIN] Notice before submit: {captcha_msg}")
+        print(f"[LOGIN] Notice before submit: {captcha_msg}", flush=True)
 
     submit_selectors = [
         "button.signinButton",
@@ -339,7 +345,7 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
             for i in range(min(locs.count(), 4)):
                 loc = locs.nth(i)
                 if loc.is_visible():
-                    print(f"[LOGIN] Clicking submit via: {sel}")
+                    print(f"[LOGIN] Clicking submit via: {sel}", flush=True)
                     loc.click(timeout=8000)
                     submitted_click = True
                     break
@@ -349,7 +355,7 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
             continue
 
     if not submitted_click:
-        print("[LOGIN] Pressing Enter in password field")
+        print("[LOGIN] Pressing Enter in password field", flush=True)
         pass_loc.press("Enter")
 
     page.wait_for_timeout(7000)
@@ -395,7 +401,6 @@ def read_editor_code(page) -> str:
 def select_python3_and_get_starter(page) -> tuple[bool, str]:
     selected = False
     try:
-        # Handle native <select> if present
         selects = page.locator("select")
         for i in range(min(selects.count(), 5)):
             sel_el = selects.nth(i)
@@ -406,7 +411,7 @@ def select_python3_and_get_starter(page) -> tuple[bool, str]:
                 if "python3" in opt.lower().replace(" ", ""):
                     sel_el.select_option(label=opt.strip())
                     selected = True
-                    print(f"[EDITOR] Selected Python3 via <select>: {opt.strip()}")
+                    print(f"[EDITOR] Selected Python3 via <select>: {opt.strip()}", flush=True)
                     break
             if selected:
                 break
@@ -414,7 +419,6 @@ def select_python3_and_get_starter(page) -> tuple[bool, str]:
         pass
 
     if not selected:
-        # Handle custom dropdowns (Semantic UI / Radix / React dropdowns on GFG)
         trigger_selectors = [
             "div[role='listbox']",
             "button[role='combobox']",
@@ -440,7 +444,7 @@ def select_python3_and_get_starter(page) -> tuple[bool, str]:
                         continue
                     if "python3" in txt.lower().replace(" ", ""):
                         selected = True
-                        print(f"[EDITOR] Language already set to: {txt}")
+                        print(f"[EDITOR] Language already set to: {txt}", flush=True)
                         break
                     if any(lang in txt.lower() for lang in ("c++", "java", "javascript", "c#", "python")):
                         loc.click(timeout=5000)
@@ -460,7 +464,7 @@ def select_python3_and_get_starter(page) -> tuple[bool, str]:
                                 if o.is_visible() and len((o.inner_text() or "").strip()) <= 35:
                                     o.click(timeout=5000)
                                     selected = True
-                                    print(f"[EDITOR] Switched language to Python3 via {opt_sel}")
+                                    print(f"[EDITOR] Switched language to Python3 via {opt_sel}", flush=True)
                                     break
                             if selected:
                                 break
@@ -475,7 +479,7 @@ def select_python3_and_get_starter(page) -> tuple[bool, str]:
     starter = read_editor_code(page)
     if "def " in starter or "class Solution" in starter:
         selected = True
-    print(f"[EDITOR] Python3 ready={selected} | starter_len={len(starter)}")
+    print(f"[EDITOR] Python3 ready={selected} | starter_len={len(starter)}", flush=True)
     return selected, starter
 
 
@@ -502,21 +506,21 @@ def set_editor_code(page, solution_code: str) -> bool:
             solution_code,
         )
         if api_ok:
-            print(f"[EDITOR] Set code via {api_ok} JS API")
+            print(f"[EDITOR] Set code via {api_ok} JS API", flush=True)
             return True
     except Exception as e:
-        print(f"[EDITOR] JS API set failed ({type(e).__name__}); using keyboard fallback")
+        print(f"[EDITOR] JS API set failed ({type(e).__name__}); using keyboard fallback", flush=True)
 
     editor = page.locator(".ace_text-input, .monaco-editor textarea").first
     editor.click(force=True)
     page.keyboard.press("Control+A")
     page.keyboard.press("Backspace")
     page.keyboard.insert_text(solution_code)
-    print("[EDITOR] Set code via keyboard insert_text")
+    print("[EDITOR] Set code via keyboard insert_text", flush=True)
     return True
 
 
-def wait_for_text(page, needles: tuple[str, ...], max_wait_s: int = 22) -> str:
+def wait_for_text(page, needles: tuple[str, ...], max_wait_s: int = 24) -> str:
     elapsed = 0
     body = ""
     while elapsed < max_wait_s:
@@ -555,7 +559,6 @@ def compile_output_looks_clean(body: str) -> tuple[bool, str]:
         if marker in low:
             return False, f"Compile & Run flagged: {marker}"
 
-    # If both Your Output and Expected Output are visible, verify they match
     m_out = re.search(r"Your Output\s*[:\n]+(.*?)\n+\s*Expected Output\s*[:\n]+(.*?)(?:\n{2,}|$)", body, re.S | re.I)
     if m_out:
         yours = m_out.group(1).strip()
@@ -566,6 +569,73 @@ def compile_output_looks_clean(body: str) -> tuple[bool, str]:
     if "compilation completed" in low or "your output" in low:
         return True, "Compile & Run passed"
     return False, "Compile & Run output did not appear in time"
+
+
+def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_text: str, starter_section: str) -> tuple[bool, str, str, str]:
+    """Returns (submitted, verdict_note, final_solution_code, shot_path)."""
+    shot_path = ""
+    current_code = solution_code
+
+    for c_attempt in range(1, 3):
+        set_editor_code(page, current_code)
+        page.wait_for_timeout(1000)
+        page.locator("button:has-text('Compile & Run')").first.click(timeout=10000)
+        compile_body = wait_for_text(
+            page,
+            (
+                "Compilation Completed",
+                "Compilation Error",
+                "Runtime Error",
+                "Wrong Answer",
+                "Output Difference",
+                "Time Limit Exceeded",
+                "Your Output",
+            ),
+            max_wait_s=26,
+        )
+        compile_ok, compile_msg = compile_output_looks_clean(compile_body)
+        print(f"[COMPILE] Attempt {c_attempt}: ok={compile_ok} | {compile_msg}", flush=True)
+
+        if compile_ok:
+            page.locator("button:has-text('Submit')").first.click(timeout=10000)
+            submit_body = wait_for_text(
+                page,
+                (
+                    "Problem Solved Successfully",
+                    "Correct Answer",
+                    "Wrong Answer",
+                    "Time Limit Exceeded",
+                    "Runtime Error",
+                    "Compilation Error",
+                ),
+                max_wait_s=30,
+            )
+            shot_path = f"screenshots/day_{streak_day}.png"
+            page.screenshot(path=shot_path, full_page=False)
+            low_sub = submit_body.lower()
+            if "problem solved successfully" in low_sub or "correct answer" in low_sub:
+                return True, "Problem Solved Successfully via Playwright (screenshot saved).", current_code, shot_path
+            fail_reason = next(
+                (m for m in ("Wrong Answer", "Time Limit Exceeded", "Runtime Error", "Compilation Error") if m.lower() in low_sub),
+                "Unconfirmed verdict (check screenshot)",
+            )
+            return False, f"Submit did not confirm pass: {fail_reason}; ready-to-paste code saved.", current_code, shot_path
+
+        if c_attempt < 2:
+            fix_prompt = (
+                "The GeeksforGeeks online judge Compile & Run failed for this Python 3 solution.\n"
+                "Analyze the problem and error step-by-step, fix the logic or syntax, keep the exact starter signature, "
+                "and end with ONE ```python``` code block.\n\n"
+                f"Problem:\n{problem_text[:3000]}{starter_section}\n\n"
+                f"GFG Compile & Run Feedback:\n{compile_msg}\n\n"
+                f"Current Solution:\n```python\n{current_code}\n```"
+            )
+            current_code = extract_code_block(ask_llm(fix_prompt))
+            Path(f"solutions/day_{streak_day}.py").write_text(current_code + "\n", encoding="utf-8")
+        else:
+            return False, f"Skipped Submit ({compile_msg}); ready-to-paste code saved.", current_code, shot_path
+
+    return False, "Skipped Submit; ready-to-paste code saved.", current_code, shot_path
 
 
 def main():
@@ -609,9 +679,9 @@ def main():
                 cookies = json.loads(cookies_raw)
                 if isinstance(cookies, list):
                     context.add_cookies(cookies)
-                    print(f"[LOGIN] Loaded {len(cookies)} cookies from GFG_COOKIES")
+                    print(f"[LOGIN] Loaded {len(cookies)} cookies from GFG_COOKIES", flush=True)
             except Exception as e:
-                print(f"[LOGIN] Failed to parse GFG_COOKIES: {type(e).__name__}")
+                print(f"[LOGIN] Failed to parse GFG_COOKIES: {type(e).__name__}", flush=True)
 
         page = context.new_page()
         page.goto("https://www.geeksforgeeks.org/problem-of-the-day", wait_until="domcontentloaded", timeout=60000)
@@ -654,14 +724,18 @@ def main():
         if not already_solved:
             py3_ready, starter_code = select_python3_and_get_starter(page)
             problem_text = prob_body[:5500]
-            starter_section = f"\n\nExact Python 3 starter template from editor:\n```python\n{starter_code[:1200]}\n```" if starter_code else ""
+            starter_section = (
+                f"\n\nExact Python 3 starter template from editor:\n```python\n{starter_code[:1200]}\n```"
+                if starter_code
+                else ""
+            )
             try:
                 sol_prompt = (
-                    "Write an optimal Python 3 solution for this GeeksforGeeks POTD.\n"
-                    "Rules: match the EXACT `class Solution:` method name and parameters from the starter template, "
-                    "NO Python 3.9+ generic type hints like `list[int]` (omit hints or use typing.List), "
-                    "NO deep recursion (use iterative BFS/DFS/DP/Union-Find), target O(n) or O(n log n).\n"
-                    "Return ONLY a single Python code block.\n\n"
+                    "You are an expert competitive programmer solving today's GeeksforGeeks POTD in Python 3.\n"
+                    "Step 1: Briefly analyze the exact problem rules, edge cases (including duplicates, ties, and constraints), "
+                    "and hand-trace EVERY example from the problem statement to confirm your algorithm produces the exact expected outputs.\n"
+                    "Step 2: Output ONE final ```python``` code block implementing `class Solution:` with the EXACT method name and parameters "
+                    "from the starter template. Avoid Python 3.9+ generic hints like `list[int]`, avoid deep recursion, and target optimal complexity.\n\n"
                     f"{problem_text}{starter_section}"
                 )
                 solution_code = extract_code_block(ask_llm(sol_prompt))
@@ -670,11 +744,15 @@ def main():
                 saved_files.append(str(sol_path))
 
                 test_prompt = (
-                    f"Write a self-contained Python test script importing `Solution` from `solutions.day_{streak_day}` "
-                    "(include `import sys; sys.path.insert(0, '.')` at the top) "
-                    "that tests all sample cases, edge cases (n=1, zeros, large values/MOD), and a quick performance check (<0.5s). "
-                    "Print `ALL_TESTS_PASSED` on success. Return ONLY a single Python code block.\n\n"
-                    f"Problem:\n{problem_text[:2800]}\n\nSolution:\n{solution_code}"
+                    f"Write a clean Python test script importing `Solution` from `solutions.day_{streak_day}` "
+                    "(start with `import sys; sys.path.insert(0, '.')`).\n"
+                    "Rules:\n"
+                    "1. Test ALL exact sample Input/Output examples given in the problem statement.\n"
+                    "2. Add only trivial, 100%-certain edge cases (like single element n=1). Do NOT invent uncertain expected outputs.\n"
+                    "3. On failure, print the exact input, expected output, and actual output, then exit with code 1.\n"
+                    "4. On success, print `ALL_TESTS_PASSED`.\n"
+                    "Return ONLY a single ```python``` code block.\n\n"
+                    f"Problem:\n{problem_text[:3200]}{starter_section}\n\nSolution:\n```python\n{solution_code}\n```"
                 )
                 test_code = extract_code_block(ask_llm(test_prompt))
                 test_path = Path(f"tests/test_day_{streak_day}.py")
@@ -694,15 +772,20 @@ def main():
                     )
                     if run.returncode == 0:
                         local_ok = True
-                        print(f"[TEST] Attempt {attempt} passed: {(run.stdout or '').strip()[:120]}")
+                        print(f"[TEST] Attempt {attempt} passed: {(run.stdout or '').strip()[:120]}", flush=True)
                         break
-                    last_err = (run.stderr or run.stdout)[:500]
-                    print(f"[TEST] Attempt {attempt} failed: {last_err[:200]}")
+                    last_err = (run.stderr or run.stdout)[:600]
+                    print(f"[TEST] Attempt {attempt} failed: {last_err[:250]}", flush=True)
                     if attempt < 3:
                         fix_prompt = (
-                            "Fix this Python 3 solution so the test passes while keeping the exact `class Solution:` method signature. "
-                            "Return ONLY the corrected Python code block.\n\n"
-                            f"Error:\n{last_err}\n\nCurrent Solution:\n{solution_code}"
+                            "Your Python 3 solution failed a local test. Carefully re-read the problem statement, "
+                            "trace the failing input by hand to see why your algorithm returned the wrong value, "
+                            "fix the algorithm (keeping the exact `class Solution:` method signature), "
+                            "and end with ONE final ```python``` code block.\n\n"
+                            f"Problem:\n{problem_text[:3000]}{starter_section}\n\n"
+                            f"Test Script:\n```python\n{test_code[:1800]}\n```\n\n"
+                            f"Failure Output:\n{last_err}\n\n"
+                            f"Current Buggy Solution:\n```python\n{solution_code}\n```"
                         )
                         solution_code = extract_code_block(ask_llm(fix_prompt))
                         sol_path.write_text(solution_code + "\n", encoding="utf-8")
@@ -716,54 +799,15 @@ def main():
                         verdict_note = "Could not switch editor to Python3; ready-to-paste code saved."
                     else:
                         try:
-                            set_editor_code(page, solution_code)
-                            page.wait_for_timeout(1000)
-                            page.locator("button:has-text('Compile & Run')").first.click(timeout=10000)
-                            compile_body = wait_for_text(
-                                page,
-                                (
-                                    "Compilation Completed",
-                                    "Compilation Error",
-                                    "Runtime Error",
-                                    "Wrong Answer",
-                                    "Output Difference",
-                                    "Time Limit Exceeded",
-                                    "Your Output",
-                                ),
-                                max_wait_s=24,
+                            submitted, verdict_note, solution_code, shot_path = run_compile_and_submit(
+                                page, solution_code, streak_day, problem_text, starter_section
                             )
-                            compile_ok, compile_msg = compile_output_looks_clean(compile_body)
-                            print(f"[COMPILE] ok={compile_ok} | {compile_msg}")
-
-                            if compile_ok:
-                                page.locator("button:has-text('Submit')").first.click(timeout=10000)
-                                submit_body = wait_for_text(
-                                    page,
-                                    (
-                                        "Problem Solved Successfully",
-                                        "Correct Answer",
-                                        "Wrong Answer",
-                                        "Time Limit Exceeded",
-                                        "Runtime Error",
-                                        "Compilation Error",
-                                    ),
-                                    max_wait_s=28,
-                                )
-                                shot_path = f"screenshots/day_{streak_day}.png"
-                                page.screenshot(path=shot_path, full_page=False)
+                            if shot_path:
                                 saved_files.append(shot_path)
-                                low_sub = submit_body.lower()
-                                if "problem solved successfully" in low_sub or "correct answer" in low_sub:
-                                    submitted = True
-                                    verdict_note = "Problem Solved Successfully via Playwright (screenshot saved)."
-                                else:
-                                    fail_reason = next(
-                                        (m for m in ("Wrong Answer", "Time Limit Exceeded", "Runtime Error", "Compilation Error") if m.lower() in low_sub),
-                                        "Unconfirmed verdict (check screenshot)",
-                                    )
-                                    verdict_note = f"Submit did not confirm pass: {fail_reason}; ready-to-paste code saved."
-                            else:
-                                verdict_note = f"Skipped Submit ({compile_msg}); ready-to-paste code saved."
+                            if submitted:
+                                page.goto("https://www.geeksforgeeks.org/problem-of-the-day", wait_until="domcontentloaded", timeout=60000)
+                                page.wait_for_timeout(3500)
+                                parse_dashboard(page.inner_text("body"), tracker)
                         except Exception as e:
                             verdict_note = f"Editor/Submit skipped ({type(e).__name__}: {str(e)[:80]}); ready-to-paste code saved."
             except Exception as e:
@@ -771,24 +815,31 @@ def main():
 
         browser.close()
 
-    if 2 <= streak_day <= 20:
-        post_text = (
-            f"Day {streak_day}/21 of the GeeksforGeeks x NPCI POTD Challenge!\n\n"
-            f"Today's Problem of the Day: \"{problem_title}\"\n"
-            f"Solved cleanly in Python 3.\n\n"
-            f"{streak_day}/21 done—staying consistent!\n\n"
-            "@GeeksforGeeks @NPCI\n"
-            "#geekstreak #npci #GeeksforGeeks #DSA #Python #CodingChallenge"
-        )
-    elif streak_day == 21:
-        post_text = (
-            "Day 21/21 Complete — GeeksforGeeks x NPCI POTD Challenge!\n\n"
-            "How has this 21-day POTD streak powered by NPCI helped me?\n"
-            "Practicing daily across sliding windows, graphs, trees, and DP sharpened my problem-solving speed and consistency.\n\n"
-            "@GeeksforGeeks @NPCI\n#geekstreak #npci #GeeksforGeeks #DSA #Python"
-        )
+    if submitted or already_solved:
+        if 2 <= streak_day <= 20:
+            post_text = (
+                f"Day {streak_day}/21 of the GeeksforGeeks x NPCI POTD Challenge!\n\n"
+                f"Today's Problem of the Day: \"{problem_title}\"\n"
+                f"Solved cleanly in Python 3.\n\n"
+                f"{streak_day}/21 done—staying consistent!\n\n"
+                "@GeeksforGeeks @NPCI\n"
+                "#geekstreak #npci #GeeksforGeeks #DSA #Python #CodingChallenge"
+            )
+        elif streak_day == 21:
+            post_text = (
+                "Day 21/21 Complete — GeeksforGeeks x NPCI POTD Challenge!\n\n"
+                "How has this 21-day POTD streak powered by NPCI helped me?\n"
+                "Practicing daily across sliding windows, graphs, trees, and DP sharpened my problem-solving speed and consistency.\n\n"
+                "@GeeksforGeeks @NPCI\n#geekstreak #npci #GeeksforGeeks #DSA #Python"
+            )
+        else:
+            post_text = f"Streak Day {streak_day} — Post-NPCI Geekbits push toward 50+ / 59 Geekbits."
     else:
-        post_text = f"Streak Day {streak_day} — Post-NPCI Geekbits push toward 50+ / 59 Geekbits."
+        post_text = (
+            f"[DRAFT — NOT SUBMITTED YET] Day {streak_day}/21: \"{problem_title}\"\n"
+            f"Status: {verdict_note}\n"
+            "Paste/verify the solution on GeeksforGeeks before posting."
+        )
 
     Path(f"posts/day_{streak_day}.md").write_text(post_text + "\n", encoding="utf-8")
 

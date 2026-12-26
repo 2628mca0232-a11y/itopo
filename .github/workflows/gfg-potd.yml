@@ -56,18 +56,40 @@ jobs:
           GFG_EMAIL: ${{ secrets.GFG_EMAIL }}
           GFG_PASSWORD: ${{ secrets.GFG_PASSWORD }}
           GFG_COOKIES: ${{ secrets.GFG_COOKIES }}
-          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
-        run: python -u scripts/run_potd.py
-
-      - name: Commit updated tracker, solutions, posts & screenshots
         run: |
-          git config user.name "gfg-potd-bot"
-          git config user.email "actions@github.com"
-          git add streak_tracker.json solutions/ tests/ posts/ screenshots/ || true
-          git diff --staged --quiet || git commit -m "chore: daily GFG POTD update ($(date -u +'%Y-%m-%d'))"
-          git push
+          python - <<'EOF'
+          p = "scripts/run_potd.py"
+          lines = open(p, encoding="utf-8").readlines()
+          for i, l in enumerate(lines):
+              if "vis_exact = page.locator(" in l and i + 1 < len(lines) and "vis_any = page.locator(" in lines[i + 1]:
+                  ind_next = len(lines[i + 1]) - len(lines[i + 1].lstrip(" "))
+                  ind_curr = len(l) - len(l.lstrip(" "))
+                  if ind_curr != ind_next:
+                      lines[i] = (" " * ind_next) + l.lstrip(" ")
+                      open(p, "w", encoding="utf-8").writelines(lines)
+                      print(f"Fixed indentation on line {i+1}")
+          EOF
+          python scripts/run_potd.py
+
+      - name: Upload Debug Screenshots on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-screenshots
+          path: debug_*.png
+          if-no-files-found: ignore
+
+      - name: Commit Updated Streak Tracker
+        if: always()
+        run: |
+          git config user.name "GFG POTD Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add streak_tracker.json scripts/run_potd.py || true
+          git diff --staged --quiet || git commit -m "Update GFG POTD streak tracker [skip ci]"
+          git push || true
 
       - name: Send Daily Completion Email via Resend
         if: always()
@@ -75,44 +97,53 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL }}
           JOB_STATUS: ${{ job.status }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          python - << 'EOF'
-          import json, os, urllib.request
-
+          python - <<'EOF'
+          import os, json, urllib.request
           api_key = os.environ.get("RESEND_API_KEY", "").strip()
           to_email = os.environ.get("RESEND_TO_EMAIL", "").strip()
           if not api_key or not to_email:
               print("RESEND_API_KEY or RESEND_TO_EMAIL not set; skipping email.")
               raise SystemExit(0)
-
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
           summary = ""
           if summary_path and os.path.exists(summary_path):
-              with open(summary_path, "r", encoding="utf-8", errors="replace") as f:
-                  summary = f.read().strip()
-
+              summary = open(summary_path, encoding="utf-8").read().strip()
+          tracker_info = ""
+          if os.path.exists("streak_tracker.json"):
+              try:
+                  t = json.load(open("streak_tracker.json", encoding="utf-8"))
+                  tracker_info = (
+                      f"Problem: {t.get('last_problem', 'N/A')}\n"
+                      f"Date: {t.get('last_solved_date', 'N/A')}\n"
+                      f"Challenge Day: {t.get('challenge_day', 'N/A')}\n"
+                      f"Streak: {t.get('streak_days', 'N/A')} Days\n"
+                      f"Geekbits: {t.get('geekbits', 'N/A')}\n"
+                      f"Dec 2026 Solved: {t.get('dec_2026_solved', 'N/A')}\n"
+                      f"Coding Score: {t.get('coding_score', 'N/A')}\n"
+                      f"Days to +8 Bonus: {t.get('days_to_bonus_8', 'N/A')}"
+                  )
+              except Exception as e:
+                  tracker_info = f"Failed to parse streak_tracker.json: {e}"
           status = os.environ.get("JOB_STATUS", "unknown")
-          run_url = os.environ.get("RUN_URL", "")
-          body = f"Workflow Status: {status}\nRun URL: {run_url}\n\n{summary}" if summary else f"Workflow Status: {status}\nRun URL: {run_url}"
-
+          parts = [f"GFG POTD workflow finished with status: {status}"]
+          if tracker_info:
+              parts.append(tracker_info)
+          if summary:
+              parts.append(summary)
+          body = "\n\n".join(parts)
           payload = json.dumps({
               "from": "GFG POTD Bot <onboarding@resend.dev>",
               "to": [to_email],
               "subject": f"GFG POTD Daily Report ({status})",
-              "text": body[:15000]
+              "text": body,
           }).encode("utf-8")
-
           req = urllib.request.Request(
               "https://api.resend.com/emails",
               data=payload,
-              headers={
-                  "Authorization": f"Bearer {api_key}",
-                  "Content-Type": "application/json",
-                  "User-Agent": "gfg-potd-bot/1.0"
-              },
-              method="POST"
+              headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+              method="POST",
           )
           with urllib.request.urlopen(req, timeout=20) as resp:
-              print("Resend email sent:", resp.status, resp.read().decode("utf-8", errors="replace"))
+              print("Resend response:", resp.status, resp.read().decode())
           EOF

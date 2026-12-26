@@ -3,7 +3,12 @@ import unittest
 import urllib.error
 
 sys.path.insert(0, "scripts")
-from recovery import extract_code_block, is_transient_failure, retry_transient
+from recovery import (
+    extract_code_block,
+    is_transient_failure,
+    retry_transient,
+    validate_solution_code,
+)
 
 
 class RecoveryTests(unittest.TestCase):
@@ -13,6 +18,14 @@ class RecoveryTests(unittest.TestCase):
 
     def test_returns_plain_code_when_no_block_exists(self):
         self.assertEqual(extract_code_block("  print('plain')  "), "print('plain')")
+
+    def test_validates_solution_class_and_starter_method(self):
+        source = "class Solution:\n    def solve(self, value):\n        return value\n"
+
+        self.assertIsNone(validate_solution_code(source, "solve"))
+        self.assertIn("class Solution", validate_solution_code("def solve(): pass", "solve"))
+        self.assertIn("starter method", validate_solution_code(source, "missing"))
+        self.assertIn("syntax", validate_solution_code("class Solution\n", "solve"))
 
     def test_retries_transient_failure_then_succeeds(self):
         calls = 0

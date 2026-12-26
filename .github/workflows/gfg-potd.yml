@@ -102,7 +102,7 @@ jobs:
         run: |
           git config user.name "GFG POTD Bot"
           git config user.email "bot@users.noreply.github.com"
-          git add streak_tracker.json solutions/ tests/ posts/ screenshots/ || true
+          git add streak_tracker.json solutions/*.py tests/*.py posts/ screenshots/ || true
           git diff --staged --quiet || (git commit -m "Update GFG POTD streak tracker [skip ci]" && git pull --rebase --autostash || true && git push || true)
 
       - name: Independent GFG Verify & Email via Resend

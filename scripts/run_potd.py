@@ -8,7 +8,12 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
-from recovery import TransientOperationError, extract_code_block, retry_transient
+from recovery import (
+    TransientOperationError,
+    extract_code_block,
+    retry_transient,
+    validate_solution_code,
+)
 
 IST = ZoneInfo("Asia/Kolkata")
 START_DATE = date(2026, 12, 24)
@@ -818,7 +823,10 @@ def main():
                 if starter_code
                 else ""
             )
+            method_match = re.search(r"\bdef\s+([A-Za-z_]\w*)\s*\(", starter_code)
+            expected_method = method_match.group(1) if method_match else None
             sol_path = Path(f"solutions/day_{streak_day}.py")
+            test_path = Path(f"tests/test_day_{streak_day}.py")
             using_verified = False
 
             if sol_path.exists():
@@ -843,6 +851,10 @@ def main():
                     sol_path.write_text(solution_code + "\n", encoding="utf-8")
                     saved_files.append(str(sol_path))
 
+                if test_path.exists():
+                    test_code = test_path.read_text(encoding="utf-8")
+                    print(f"[TEST] Reusing existing tests from {test_path}", flush=True)
+                else:
                     test_prompt = (
                         f"Write a clean Python test script importing `Solution` from `solutions.day_{streak_day}` "
                         "(start with `import sys; sys.path.insert(0, '.')`).\n"
@@ -855,14 +867,19 @@ def main():
                         f"Problem:\n{problem_text[:3200]}{starter_section}\n\nSolution:\n```python\n{solution_code}\n```"
                     )
                     test_code = extract_code_block(ask_llm(test_prompt))
-                    test_path = Path(f"tests/test_day_{streak_day}.py")
                     test_path.write_text(test_code + "\n", encoding="utf-8")
                     saved_files.append(str(test_path))
 
-                    local_ok = False
-                    last_err = ""
-                    test_env = {**os.environ, "PYTHONPATH": "."}
-                    for attempt in range(1, 5):
+                local_ok = False
+                last_err = ""
+                test_env = {**os.environ, "PYTHONPATH": "."}
+                max_local_attempts = 1 if using_verified else 4
+                for attempt in range(1, max_local_attempts + 1):
+                    source_error = validate_solution_code(solution_code, expected_method)
+                    if source_error:
+                        last_err = source_error
+                        print(f"[TEST] Candidate rejected before execution: {last_err}", flush=True)
+                    else:
                         run = retry_transient(
                             lambda: subprocess.run(
                                 [sys.executable, str(test_path)],
@@ -878,31 +895,35 @@ def main():
                                 flush=True,
                             ),
                         )
-                        if run.returncode == 0:
-                            local_ok = True
-                            print(f"[TEST] Attempt {attempt} passed: {(run.stdout or '').strip()[:120]}", flush=True)
-                            break
+                    if not source_error and run.returncode == 0:
+                        local_ok = True
+                        print(f"[TEST] Attempt {attempt} passed: {(run.stdout or '').strip()[:120]}", flush=True)
+                        break
+                    if not source_error:
                         combined = ((run.stderr or "") + "\n" + (run.stdout or "")).strip()
                         last_err = combined[-700:]
                         print(f"[TEST] Attempt {attempt} failed: {last_err}", flush=True)
-                        if attempt < 4:
-                            fix_prompt = (
-                                "Your Python 3 solution failed a local test. Carefully re-read the problem statement, "
-                                "trace the failing input by hand to see why your algorithm returned the wrong value, "
-                                "fix the algorithm (keeping the exact `class Solution:` method signature), "
-                                "and end with ONE final ```python``` code block.\n\n"
-                                f"Problem:\n{problem_text[:3000]}{starter_section}\n\n"
-                                f"Test Script:\n```python\n{test_code[:1800]}\n```\n\n"
-                                f"Failure Output:\n{last_err}\n\n"
-                                f"Current Solution:\n```python\n{solution_code}\n```"
-                            )
-                            solution_code = extract_code_block(ask_llm(fix_prompt))
-                            sol_path.write_text(solution_code + "\n", encoding="utf-8")
 
-                    if not local_ok:
-                        print("[TEST] Local test did not pass; falling back to GeeksforGeeks Compile & Run judge.", flush=True)
+                    if attempt < max_local_attempts and not using_verified:
+                        fix_prompt = (
+                            "Your Python 3 solution failed local validation. Carefully re-read the problem statement, "
+                            "trace the failing input, fix the algorithm, and preserve the exact `class Solution` "
+                            "and starter method signature. Return one complete, syntactically valid Python solution "
+                            "in a single ```python``` code block.\n\n"
+                            f"Problem:\n{problem_text[:3000]}{starter_section}\n\n"
+                            f"Test Script:\n```python\n{test_code[:1800]}\n```\n\n"
+                            f"Failure Output:\n{last_err}\n\n"
+                            f"Current Solution:\n```python\n{solution_code}\n```"
+                        )
+                        solution_code = extract_code_block(ask_llm(fix_prompt))
+                        sol_path.write_text(solution_code + "\n", encoding="utf-8")
 
-                if logged_in and solution_code:
+                if not local_ok:
+                    verdict_note = (
+                        f"Local validation failed; skipped judge submission. {last_err[:220]}"
+                    )
+
+                if logged_in and solution_code and local_ok:
                     if not py3_ready:
                         py3_ready, _ = select_python3_and_get_starter(page)
                     if not py3_ready:

@@ -1,3 +1,4 @@
+import ast
 import re
 import time
 import urllib.error
@@ -13,6 +14,31 @@ class TransientOperationError(RuntimeError):
 def extract_code_block(text: str) -> str:
     blocks = re.findall(r"```(?:python3?|py)?\s*(.*?)```", text, re.S | re.I)
     return blocks[-1].strip() if blocks else text.strip()
+
+
+def validate_solution_code(source: str, expected_method: str | None = None) -> str | None:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as error:
+        return f"Generated solution has invalid Python syntax: {error}"
+
+    solution_class = next(
+        (node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Solution"),
+        None,
+    )
+    if solution_class is None:
+        return "Generated solution must define class Solution."
+
+    methods = {
+        node.name
+        for node in solution_class.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    if expected_method and expected_method not in methods:
+        return f"class Solution must define the starter method {expected_method}."
+    if not methods:
+        return "class Solution must define a method."
+    return None
 
 
 def is_transient_failure(error: Exception) -> bool:

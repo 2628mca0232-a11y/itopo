@@ -72,7 +72,7 @@ jobs:
                       open(p, "w", encoding="utf-8").writelines(lines)
                       print(f"Fixed indentation on line {i+1}")
           EOF
-          python scripts/run_potd.py
+          python -u scripts/run_potd.py
 
       - name: Upload Debug Screenshots on Failure
         if: failure()
@@ -99,7 +99,7 @@ jobs:
           JOB_STATUS: ${{ job.status }}
         run: |
           python - <<'EOF'
-          import os, json, urllib.request
+          import os, json, urllib.request, urllib.error
           api_key = os.environ.get("RESEND_API_KEY", "").strip()
           to_email = os.environ.get("RESEND_TO_EMAIL", "").strip()
           if not api_key or not to_email:
@@ -141,9 +141,17 @@ jobs:
           req = urllib.request.Request(
               "https://api.resend.com/emails",
               data=payload,
-              headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+              headers={
+                  "Authorization": f"Bearer {api_key}",
+                  "Content-Type": "application/json",
+                  "User-Agent": "GFG-POTD-Bot/1.0",
+              },
               method="POST",
           )
-          with urllib.request.urlopen(req, timeout=20) as resp:
-              print("Resend response:", resp.status, resp.read().decode())
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  print("Resend response:", resp.status, resp.read().decode())
+          except urllib.error.HTTPError as e:
+              print("Resend HTTP error:", e.code, e.read().decode(errors="replace"))
+              raise
           EOF

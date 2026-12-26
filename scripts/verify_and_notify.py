@@ -113,7 +113,6 @@ def parse_live_metrics(body: str) -> tuple[int | None, int | None, int | None]:
     if m_bonus:
         bonus = int(m_bonus.group(1))
 
-    # Anchored streak parsing near POTD streak/Geekbits section to avoid matching promo banners ("90 Days Refund", etc.)
     anchored_patterns = [
         r"(?:current\s+)?streak[^0-9]{0,35}(\d+)\s*Days?",
         r"(\d+)\s*Days?\s*(?:current\s+)?streak",
@@ -165,35 +164,51 @@ def extract_live_problem(page) -> tuple[str, str]:
 
 def detect_potd_state(page, body: str) -> str:
     top_section = re.split(r"previous\s+problems|past\s+problems|potd\s+archive", body, maxsplit=1, flags=re.I)[0]
-    top_low = top_section[:3000].lower()
+    top_low = top_section[:3500].lower()
 
-    solve_cta = False
-    for sel in ("button:text-is('Solve Problem')", "a:text-is('Solve Problem')"):
-        try:
-            locs = page.locator(sel)
-            if locs.count() > 0 and locs.first.is_visible():
-                solve_cta = True
-                break
-        except Exception:
-            continue
+    has_solve_text = bool(re.search(r"\bsolve\s+problem\b", top_low))
+    sanitized = re.sub(r"\b\d[\d.,kKmM+]*\s*(?:problems?\s*)?solved\b", "", top_low)
+    sanitized = re.sub(r"\bsolved\s+by\b", "", sanitized)
+    has_solved_text = bool(
+        re.search(
+            r"(?m)^\s*solved\s*$|\btry\s+again\b|\bsolve\s+again\b|\bview\s+solution\b|you\s+have\s+solved|already\s+solved|solved\s+today|problem\s+solved",
+            sanitized,
+        )
+    )
 
-    solved_cta = False
-    for sel in ("button:text-is('Solved')", "a:text-is('Solved')", "button:has-text('View Solution')", "a:has-text('View Solution')"):
-        try:
-            locs = page.locator(sel)
-            if locs.count() > 0 and locs.first.is_visible():
-                solved_cta = True
-                break
-        except Exception:
-            continue
-
-    if solved_cta and not solve_cta:
+    if has_solved_text and not has_solve_text:
         return "solved"
-    if solve_cta:
+    if has_solve_text and not has_solved_text:
         return "unsolved"
-    if "you have solved" in top_low or "already solved" in top_low or "solved today" in top_low:
+
+    def first_visible_y(selectors):
+        for sel in selectors:
+            try:
+                locs = page.locator(sel)
+                for i in range(min(locs.count(), 4)):
+                    loc = locs.nth(i)
+                    if loc.is_visible():
+                        box = loc.bounding_box()
+                        if box and box["y"] < 950:
+                            return box["y"]
+            except Exception:
+                continue
+        return None
+
+    solve_y = first_visible_y(("button:has-text('Solve Problem')", "a:has-text('Solve Problem')"))
+    solved_y = first_visible_y((
+        "button:has-text('Try Again')",
+        "a:has-text('Try Again')",
+        "button:has-text('Solve Again')",
+        "a:has-text('Solve Again')",
+        "button:has-text('View Solution')",
+        "a:has-text('View Solution')",
+        "button:text-is('Solved')",
+        "a:text-is('Solved')",
+    ))
+    if solved_y is not None and (solve_y is None or solved_y < solve_y):
         return "solved"
-    if "solve problem" in top_low:
+    if solve_y is not None and (solved_y is None or solve_y < solved_y):
         return "unsolved"
     return "unknown"
 

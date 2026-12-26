@@ -8,6 +8,7 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
+from recovery import TransientOperationError, extract_code_block, retry_transient
 
 IST = ZoneInfo("Asia/Kolkata")
 START_DATE = date(2026, 12, 24)
@@ -103,16 +104,62 @@ def ask_llm(prompt: str) -> str:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=360) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        return data["message"]["content"].strip()
+    def request_chat():
+        with urllib.request.urlopen(req, timeout=360) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    data = retry_transient(
+        request_chat,
+        attempts=2,
+        delay=2,
+        on_retry=lambda attempt, error: print(
+            f"[RECOVERY] LLM request attempt {attempt} failed transiently: {error}",
+            flush=True,
+        ),
+    )
+    return data["message"]["content"].strip()
 
 
-def extract_code_block(text: str) -> str:
-    blocks = re.findall(r"```(?:python3?|py)?\s*(.*?)```", text, re.S)
-    if blocks:code = blocks[-1].strip() if blocks else text.strip()
-        return blocks[-1].strip()
-    return text.strip()
+def navigate_with_retry(page, url: str):
+    def navigate():
+        response = page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        if response and response.status in {408, 429, 500, 502, 503, 504}:
+            raise TransientOperationError(f"GeeksforGeeks returned HTTP {response.status}")
+        return response
+
+    return retry_transient(
+        navigate,
+        attempts=3,
+        delay=2,
+        on_retry=lambda attempt, error: print(
+            f"[RECOVERY] Navigation attempt {attempt} failed transiently: {error}",
+            flush=True,
+        ),
+    )
+
+
+def login_with_retry(page, email: str, password: str) -> tuple[bool, str]:
+    def retry_navigation(attempt: int, error: Exception):
+        print(f"[RECOVERY] Login attempt {attempt} failed transiently: {error}", flush=True)
+        navigate_with_retry(page, "https://www.geeksforgeeks.org/problem-of-the-day")
+        page.wait_for_timeout(2000)
+
+    def attempt():
+        logged_in, status = attempt_login(page, email, password)
+        lower_status = status.lower()
+        if not logged_in and "captcha" not in lower_status and any(
+            marker in lower_status
+            for marker in ("login form not found", "password field not found")
+        ):
+            raise TransientOperationError(status)
+        return logged_in, status
+
+    return retry_transient(
+        attempt,
+        attempts=3,
+        delay=2,
+        on_retry=retry_navigation,
+    )
 
 
 def slug_to_title(url: str) -> str:
@@ -360,7 +407,7 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
 
     page.wait_for_timeout(7000)
     if "problem-of-the-day" not in page.url:
-        page.goto("https://www.geeksforgeeks.org/problem-of-the-day", wait_until="domcontentloaded", timeout=60000)
+        navigate_with_retry(page, "https://www.geeksforgeeks.org/problem-of-the-day")
         page.wait_for_timeout(4000)
 
     log_visible_inputs(page, "post_submit")
@@ -592,7 +639,7 @@ def compile_output_looks_clean(body: str) -> tuple[bool, str]:
 def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_text: str, starter_section: str, allow_llm_fix: bool = True) -> tuple[bool, str, str, str]:
     shot_path = ""
     current_code = solution_code
-    max_attempts = 3 if allow_llm_fix else 1
+    max_attempts = 4 if allow_llm_fix else 1
 
     for c_attempt in range(1, max_attempts + 1):
         set_editor_code(page, current_code)
@@ -726,11 +773,11 @@ def main():
                 print(f"[LOGIN] Failed to parse GFG_COOKIES: {type(e).__name__}", flush=True)
 
         page = context.new_page()
-        page.goto("https://www.geeksforgeeks.org/problem-of-the-day", wait_until="domcontentloaded", timeout=60000)
+        navigate_with_retry(page, "https://www.geeksforgeeks.org/problem-of-the-day")
         page.wait_for_timeout(4000)
 
         try:
-            logged_in, login_status = attempt_login(page, email, password)
+            logged_in, login_status = login_with_retry(page, email, password)
         except Exception as e:
             logged_in = False
             login_status = f"Login error ({type(e).__name__}: {str(e)[:120]})"
@@ -745,7 +792,7 @@ def main():
                 problem_url = href if href.startswith("http") else f"https://www.geeksforgeeks.org{href}"
             problem_title = clean_title(solve_link.inner_text(), problem_url)
 
-        page.goto(problem_url, wait_until="domcontentloaded", timeout=60000)
+        navigate_with_retry(page, problem_url)
         page.wait_for_timeout(4500)
         skip_words = ("geeksforgeeks", "practice", "problem of the day", "sign in", "courses", "problems")
         for sel in ("h3", "h1", "h2"):
@@ -815,13 +862,21 @@ def main():
                     local_ok = False
                     last_err = ""
                     test_env = {**os.environ, "PYTHONPATH": "."}
-                    for attempt in range(1, 3):
-                        run = subprocess.run(
-                            [sys.executable, str(test_path)],
-                            capture_output=True,
-                            text=True,
-                            timeout=30,
-                            env=test_env,
+                    for attempt in range(1, 5):
+                        run = retry_transient(
+                            lambda: subprocess.run(
+                                [sys.executable, str(test_path)],
+                                capture_output=True,
+                                text=True,
+                                timeout=30,
+                                env=test_env,
+                            ),
+                            attempts=2,
+                            delay=1,
+                            on_retry=lambda retry, error: print(
+                                f"[RECOVERY] Local test timed out; retry {retry}: {error}",
+                                flush=True,
+                            ),
                         )
                         if run.returncode == 0:
                             local_ok = True
@@ -830,7 +885,7 @@ def main():
                         combined = ((run.stderr or "") + "\n" + (run.stdout or "")).strip()
                         last_err = combined[-700:]
                         print(f"[TEST] Attempt {attempt} failed: {last_err}", flush=True)
-                        if attempt < 2:
+                        if attempt < 4:
                             fix_prompt = (
                                 "Your Python 3 solution failed a local test. Carefully re-read the problem statement, "
                                 "trace the failing input by hand to see why your algorithm returned the wrong value, "
@@ -865,7 +920,7 @@ def main():
                             if shot_path:
                                 saved_files.append(shot_path)
                             if submitted:
-                                page.goto("https://www.geeksforgeeks.org/problem-of-the-day", wait_until="domcontentloaded", timeout=60000)
+                                navigate_with_retry(page, "https://www.geeksforgeeks.org/problem-of-the-day")
                                 page.wait_for_timeout(4000)
                                 parse_dashboard(page.inner_text("body"), tracker)
                         except Exception as e:

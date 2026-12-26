@@ -1,20 +1,10 @@
 class Solution:
     def bitonicArray(self, n: int, l: int, r: int) -> list[int]:
-        if n < 3:
+        if n < 3 or l > r or n > 2 * (r - l) + 1:
             return [-1]
-        
-        result = []
-        
-        # Construct the increasing part
-        peak = r
-        result.append(peak)
-        
-        # Construct the decreasing part
-        for i in range(peak - 1, l - 1, -1):
-            result.append(i)
-        
-        # If the length of the result is less than n, return -1
-        if len(result) != n:
-            return [-1]
-        
+
+        increasing_count = max(1, n - (r - l + 1))
+        result = list(range(r - increasing_count, r))
+        result.append(r)
+        result.extend(r - offset for offset in range(1, n - increasing_count))
         return result

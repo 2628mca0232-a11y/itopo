@@ -33,7 +33,7 @@ def test_bitonicArray():
     n = 3
     l = 1
     r = 3
-    expected = [3, 2, 1]
+    expected = [2, 3, 2]
     result = sol.bitonicArray(n, l, r)
     assert result == expected, f"Test case 4 failed: expected {expected}, got {result}"
     
@@ -45,6 +45,9 @@ def test_bitonicArray():
     result = sol.bitonicArray(n, l, r)
     assert result == expected, f"Test case 5 failed: expected {expected}, got {result}"
     
+    assert sol.bitonicArray(3, 1, 2) == [1, 2, 1]
+    assert sol.bitonicArray(5, 1, 3) == [1, 2, 3, 2, 1]
+
     print("ALL_TESTS_PASSED")
 
 test_bitonicArray()

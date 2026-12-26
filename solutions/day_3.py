@@ -1,19 +1,27 @@
 class Solution:
     def minDeques(self, arr: list[int]) -> int:
+        from collections import deque
+        
         if not arr:
             return 0
         
-        n = len(arr)
-        dp = [1] * n  # dp[i] = minimum deques needed for arr[0...i]
+        deques = [deque()]
+        for num in arr:
+            inserted = False
+            for i, dq in enumerate(deques):
+                if num <= dq[0]:
+                    dq.appendleft(num)
+                    inserted = True
+                    break
+                elif num >= dq[-1]:
+                    dq.append(num)
+                    inserted = True
+                    break
+                elif num > dq[0] and num < dq[-1]:
+                    dq.insert(bisect.bisect(dq, num), num)
+                    inserted = True
+                    break
+            if not inserted:
+                deques.append(deque([num]))
         
-        for i in range(1, n):
-            prev = i - 1
-            while prev >= 0 and arr[prev] > arr[i]:
-                prev -= 1
-            
-            if prev == -1:
-                dp[i] = dp[prev + 1] + 1
-            else:
-                dp[i] = min(dp[i], dp[prev] + 1)
-        
-        return dp[n - 1]
+        return len(deques)

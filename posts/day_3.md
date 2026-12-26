@@ -1,9 +1,6 @@
-Day 3/21 of the GeeksforGeeks x NPCI POTD Challenge!
-
-Today's Problem of the Day: "Minimum Deques to Sort Array"
-Solved cleanly in Python 3.
-
-3/21 done—staying consistent!
-
-@GeeksforGeeks @NPCI
-#geekstreak #npci #GeeksforGeeks #DSA #Python #CodingChallenge
+[DRAFT — NOT SUBMITTED YET] Day 3/21: "Minimum Deques to Sort Array"
+Status: Local test failed: Traceback (most recent call last):
+  File "/home/runner/work/itopo/itopo/tests/test_day_3.py", line 29, in <module>
+    test_minDeques()
+  File "/home/runner/work/itopo/itopo/tests/test_day_3.py", lin
+Paste/verify the solution on GeeksforGeeks before posting.

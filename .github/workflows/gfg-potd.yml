@@ -27,6 +27,29 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Check if already solved today (skip heavy solver on backup cron)
+        id: precheck
+        run: |
+          cp streak_tracker.json /tmp/before_tracker.json 2>/dev/null || echo '{}' > /tmp/before_tracker.json
+          python - <<'EOF'
+          import json, os
+          from datetime import datetime, timedelta, timezone
+          today_ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
+          event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+          done_today = False
+          if os.path.exists("streak_tracker.json"):
+              try:
+                  d = json.load(open("streak_tracker.json", encoding="utf-8"))
+                  done_today = d.get("last_solved_date") == today_ist
+              except Exception:
+                  pass
+          skip_solver = done_today and event_name == "schedule"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"skip_solver={'true' if skip_solver else 'false'}\n")
+              out.write(f"already_done={'true' if done_today else 'false'}\n")
+          print(f"Precheck: today_ist={today_ist}, done_today={done_today}, skip_solver={skip_solver}")
+          EOF
+
       - name: Install Playwright & OpenAI SDK
         run: |
           pip install playwright openai
@@ -34,6 +57,7 @@ jobs:
           playwright install-deps chromium
 
       - name: Start Built-in Ollama (qwen2.5-coder:7b) when no external LLM key is set
+        if: steps.precheck.outputs.skip_solver != 'true'
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
@@ -51,11 +75,9 @@ jobs:
             ollama pull "$MODEL"
           fi
 
-      - name: Snapshot Pre-Run Tracker
-        run: cp streak_tracker.json /tmp/before_tracker.json 2>/dev/null || echo '{}' > /tmp/before_tracker.json
-
       - name: Run Daily GFG POTD Bot
         id: solver
+        if: steps.precheck.outputs.skip_solver != 'true'
         env:
           GFG_EMAIL: ${{ secrets.GFG_EMAIL }}
           GFG_PASSWORD: ${{ secrets.GFG_PASSWORD }}
@@ -63,7 +85,9 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
-        run: python -u scripts/run_potd.py
+        run: |
+          set -o pipefail
+          python -u scripts/run_potd.py 2>&1 | tee /tmp/solver.log
 
       - name: Upload Debug Screenshots on Failure
         if: failure()
@@ -74,13 +98,12 @@ jobs:
           if-no-files-found: ignore
 
       - name: Commit Updated Streak Tracker
-        if: always()
+        if: always() && steps.precheck.outputs.skip_solver != 'true'
         run: |
           git config user.name "GFG POTD Bot"
           git config user.email "bot@users.noreply.github.com"
           git add streak_tracker.json solutions/ tests/ posts/ screenshots/ || true
-          git diff --staged --quiet || git commit -m "Update GFG POTD streak tracker [skip ci]"
-          git push || true
+          git diff --staged --quiet || (git commit -m "Update GFG POTD streak tracker [skip ci]" && git pull --rebase --autostash || true && git push || true)
 
       - name: Independent GFG Verify & Email via Resend
         if: always()
@@ -91,5 +114,7 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL }}
           SOLVER_OUTCOME: ${{ steps.solver.outcome }}
+          RUN_MODE: ${{ steps.precheck.outputs.skip_solver == 'true' && 'BACKUP CHECK' || 'DAILY SOLVER' }}
+          NOTIFY_ONLY_IF_NOT_DONE: ${{ steps.precheck.outputs.skip_solver == 'true' && 'true' || 'false' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python -u scripts/verify_and_notify.py

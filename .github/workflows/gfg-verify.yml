@@ -4,7 +4,12 @@ on:
   schedule:
     - cron: '0 5 * * *' # 10:30 AM IST independent verification check
   workflow_dispatch:
-
+    inputs:
+    force_email:
+    description: 'Send email even if today is already DONE (for testing)'
+    type: boolean
+    default: false
+    
 jobs:
   verify-only:
     runs-on: ubuntu-latest
@@ -34,7 +39,8 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL }}
           SOLVER_OUTCOME: watchdog
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+           NOTIFY_ONLY_IF_NOT_DONE: ${{ inputs.force_email == true && 'false' || 'true' }}
+           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           cp streak_tracker.json /tmp/before_tracker.json 2>/dev/null || echo '{}' > /tmp/before_tracker.json
           python -u scripts/verify_and_notify.py

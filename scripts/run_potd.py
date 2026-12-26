@@ -571,7 +571,16 @@ def compile_output_looks_clean(body: str) -> tuple[bool, str]:
     m_out = re.search(r"Your Output\s*[:\n]+(.*?)\n+\s*Expected Output\s*[:\n]+(.*?)(?:\n{2,}|$)", body, re.S | re.I)
     if m_out:
         yours = " ".join(m_out.group(1).split())
-        expected = " ".join(m_out.group(2).split())
+        expected = " ".join(m_out.group(2).split()) #
+        zw = re.compile("\u200b|\u200c|\u200d|\ufeff|\u2060|\xa0")
+        exp_s = re.split(r"\n\s*(?:Python|C\+\+|Java|Custom|Compile|Submit)", m_out.group(2), 1, re.I)[0]
+       #  zw = re.compile(r"[\u200b\u200c\u200d\ufeff\u2060\xa0]
+       #  exp_s = re.split(r"\n\s*(?:Python|C\+\+|Java|Custom|Compile|Submit)", m_out.group(2), 1, re.I)[0]")
+       #  zw = r"[\u200b\u200c\u200d\ufeff\u2060\xa0]
+       #  exp_s = re.split(r"\n\s*(?:Python|C\+\+|Java|Custom|Compile|Submit)", m_out.group(2), 1, re.I)[0]"
+        exp_s = re.split(r"\n\s*1\s*\n\s*2\s*\n\s*3\b", exp_s, 1)[0]
+        yours = " ".join(re.sub(zw, " ", m_out.group(1)).split())
+        expected = " ".join(re.sub(zw, " ", exp_s).split())
         if yours and expected and yours != expected:
             return False, f"Sample mismatch (Your Output='{yours[:60]}', Expected='{expected[:60]}')"
 

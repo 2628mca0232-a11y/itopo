@@ -441,6 +441,10 @@ def main():
     today_ist = now_ist.strftime("%Y-%m-%d")
     checked_ts = now_ist.strftime("%d %b %Y, %I:%M %p IST")
     solver_outcome = os.getenv("SOLVER_OUTCOME", "unknown").strip().lower()
+    potd_run_status = os.getenv("POTD_RUN_STATUS", "").strip().upper()
+    potd_run_details = os.getenv("POTD_RUN_DETAILS", "").strip()
+    potd_run_url = os.getenv("POTD_RUN_URL", "").strip()
+    solver_run_issue = bool(potd_run_status and potd_run_status != "SUCCESS")
     run_mode = os.getenv("RUN_MODE", "WATCHDOG" if solver_outcome == "watchdog" else "DAILY SOLVER").strip().upper()
     run_url = os.getenv("RUN_URL", "").strip()
 
@@ -529,6 +533,15 @@ def main():
         <pre style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.45;color:#1e293b;white-space:pre-wrap;word-break:break-word;">{e(solver_diag)}</pre>
       </div>"""
 
+    solver_run_html = ""
+    if potd_run_status:
+        run_details_html = e(potd_run_details)
+        if potd_run_url:
+            run_details_html = f'<a href="{e(potd_run_url)}" style="color:#1d4ed8;">{run_details_html}</a>'
+        solver_run_html = f"""
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Daily GitHub Solver Run</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;">{e(potd_run_status)}</td></tr>
+        <tr><td colspan="2" style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#4b5563;">{run_details_html}</td></tr>"""
+
     html_body = f"""<!DOCTYPE html>
 <html>
 <body style="margin:0;padding:24px;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#111827;">
@@ -557,6 +570,7 @@ def main():
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Days to +8 Bonus</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:600;text-align:right;">{e(bonus_left)}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Live POTD Status</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:600;text-align:right;">{e(live['potd_state'].upper())}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Solver Step</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;">{e(solver_outcome.upper())}</td></tr>
+        {solver_run_html}
         <tr><td style="padding:10px 14px;font-size:13px;color:#4b5563;">Checked At</td><td style="padding:10px 14px;font-size:13px;text-align:right;">{e(checked_ts)}</td></tr>
       </table>
       {diag_html}
@@ -578,6 +592,8 @@ def main():
         f"Live Geekbits: {bits_text}\n"
         f"Days to +8 Bonus: {bonus_left}\n"
         f"Live POTD State: {live['potd_state']}\n"
+        f"Daily GitHub Solver Run: {potd_run_status or 'not checked'}"
+        f"{f' — {potd_run_details}' if potd_run_details else ''}\n"
         f"Checked At: {checked_ts}\n"
         f"Problem URL: {problem_url}\n"
         f"Run URL: {run_url}\n"
@@ -594,17 +610,19 @@ def main():
                 f"- **Verdict:** `{verdict}` ({run_mode})\n"
                 f"- **Proof:** {reason}\n"
                 f"- **Live Streak:** `{streak_text}` | **Live Geekbits:** `{bits_text}` | **POTD State:** `{live['potd_state']}`\n"
+                f"- **Daily GitHub Solver Run:** `{potd_run_status or 'not checked'}` {potd_run_details}\n"
             )
 
     notify_only_if_not_done = os.getenv("NOTIFY_ONLY_IF_NOT_DONE", "false").strip().lower() in ("1", "true", "yes")
-    if notify_only_if_not_done and is_done:
+    if notify_only_if_not_done and is_done and not solver_run_issue:
         print("Already verified DONE today and NOTIFY_ONLY_IF_NOT_DONE=true; skipping email.", flush=True)
         return
 
-    subject = f"[{verdict}] GFG POTD Day {day_num}: {problem} ({today_ist})"
+    subject_status = f"{verdict} | SOLVER RUN {potd_run_status}" if solver_run_issue else verdict
+    subject = f"[{subject_status}] GFG POTD Day {day_num}: {problem} ({today_ist})"
     send_resend_email(subject, html_body, text_body)
 
-    if not is_done:
+    if not is_done or solver_run_issue:
         sys.exit(1)
 
 

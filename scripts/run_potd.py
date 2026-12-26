@@ -1,8 +1,6 @@
 import json
 import os
 import re
-import subprocess
-import sys
 import urllib.request
 from datetime import date, datetime
 from pathlib import Path
@@ -231,8 +229,12 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
     handle = detect_handle(page)
     if handle.lower() == FORBIDDEN_HANDLE:
         return False, f"Signed into wrong account (@{handle}); skipped for safety"
-    if handle.lower() == TARGET_HANDLE or not has_sign_in_button(page):
-        return True, f"Already signed in{f' (@{handle})' if handle else ''}"
+    if handle.lower() == TARGET_HANDLE:
+        return True, f"Already signed in (@{handle})"
+    if handle:
+        return False, f"Signed into unexpected account (@{handle}); skipped for safety"
+    if not has_sign_in_button(page):
+        return False, "Could not verify the signed-in GFG account"
 
     if not (email and password):
         return False, "GFG_EMAIL/GFG_PASSWORD secrets not set"
@@ -367,8 +369,10 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
     handle = detect_handle(page)
     if handle.lower() == FORBIDDEN_HANDLE:
         return False, f"Signed into wrong account (@{handle}); skipped for safety"
-    if handle.lower() == TARGET_HANDLE or not has_sign_in_button(page):
-        return True, f"Signed in via GFG_EMAIL/GFG_PASSWORD{f' (@{handle})' if handle else ''}"
+    if handle.lower() == TARGET_HANDLE:
+        return True, f"Signed in via GFG_EMAIL/GFG_PASSWORD (@{handle})"
+    if handle:
+        return False, f"Signed into unexpected account (@{handle}); skipped for safety"
 
     captcha_msg = detect_captcha(page)
     return False, f"Sign-in did not complete ({captcha_msg or 'Sign In button still visible; check workflow logs'})"
@@ -695,10 +699,10 @@ def main():
     logged_in = False
     login_status = "Credentials not configured"
     submitted = False
-    already_solved = tracker.get("last_solved_date") == str(today)
+    already_solved = False
     problem_title = tracker.get("last_problem", "Problem of the Day")
     problem_url = "https://www.geeksforgeeks.org/problem-of-the-day"
-    verdict_note = "Already solved today per tracker." if already_solved else "Pending"
+    verdict_note = "Pending live GFG verification"
     solution_code = ""
     saved_files = [f"posts/day_{streak_day}.md"]
 
@@ -812,40 +816,10 @@ def main():
                     test_path.write_text(test_code + "\n", encoding="utf-8")
                     saved_files.append(str(test_path))
 
-                    local_ok = False
-                    last_err = ""
-                    test_env = {**os.environ, "PYTHONPATH": "."}
-                    for attempt in range(1, 3):
-                        run = subprocess.run(
-                            [sys.executable, str(test_path)],
-                            capture_output=True,
-                            text=True,
-                            timeout=30,
-                            env=test_env,
-                        )
-                        if run.returncode == 0:
-                            local_ok = True
-                            print(f"[TEST] Attempt {attempt} passed: {(run.stdout or '').strip()[:120]}", flush=True)
-                            break
-                        combined = ((run.stderr or "") + "\n" + (run.stdout or "")).strip()
-                        last_err = combined[-700:]
-                        print(f"[TEST] Attempt {attempt} failed: {last_err}", flush=True)
-                        if attempt < 2:
-                            fix_prompt = (
-                                "Your Python 3 solution failed a local test. Carefully re-read the problem statement, "
-                                "trace the failing input by hand to see why your algorithm returned the wrong value, "
-                                "fix the algorithm (keeping the exact `class Solution:` method signature), "
-                                "and end with ONE final ```python``` code block.\n\n"
-                                f"Problem:\n{problem_text[:3000]}{starter_section}\n\n"
-                                f"Test Script:\n```python\n{test_code[:1800]}\n```\n\n"
-                                f"Failure Output:\n{last_err}\n\n"
-                                f"Current Solution:\n```python\n{solution_code}\n```"
-                            )
-                            solution_code = extract_code_block(ask_llm(fix_prompt))
-                            sol_path.write_text(solution_code + "\n", encoding="utf-8")
-
-                    if not local_ok:
-                        print("[TEST] Local test did not pass; falling back to GeeksforGeeks Compile & Run judge.", flush=True)
+                    print(
+                        "[TEST] Generated test saved for inspection; it is not executed because it is model-generated.",
+                        flush=True,
+                    )
 
                 if logged_in and solution_code:
                     if not py3_ready:

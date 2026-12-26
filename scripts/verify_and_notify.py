@@ -378,7 +378,11 @@ def main():
                 f"- **Proof:** {reason}\n"
                 f"- **Live Streak:** `{streak_disp}` | **Live Geekbits:** `{bits_disp}` | **POTD State:** `{live['potd_state']}`\n"
             )
-
+    notify_only_if_not_done = os.getenv("NOTIFY_ONLY_IF_NOT_DONE", "false").strip().lower() in ("1", "true", "yes")
+    if notify_only_if_not_done and is_done:
+    print("Already verified DONE today and NOTIFY_ONLY_IF_NOT_DONE=true; skipping watchdog email.", flush=True)
+    return
+    
     subject = f"[{verdict}] GFG POTD ({today_ist}) - Streak {live_streak if live_streak is not None else '?'}d"
     send_resend_email(subject, html_body, text_body)
 

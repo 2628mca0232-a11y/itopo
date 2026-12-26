@@ -2,11 +2,16 @@ name: Daily GFG POTD Automation
 
 on:
   schedule:
-    - cron: '30 3 * * *' # 9:00 AM IST
+    - cron: '17 3 * * *' # 8:47 AM IST (off-peak primary)
+    - cron: '13 4 * * *' # 9:43 AM IST (automatic backup)
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: gfg-potd-daily
+  cancel-in-progress: false
 
 jobs:
   solve-potd:

@@ -68,3 +68,51 @@ jobs:
           git add streak_tracker.json solutions/ tests/ posts/ screenshots/ || true
           git diff --staged --quiet || git commit -m "chore: daily GFG POTD update ($(date -u +'%Y-%m-%d'))"
           git push
+
+      - name: Send Daily Completion Email via Resend
+        if: always()
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python - << 'EOF'
+          import json, os, urllib.request
+
+          api_key = os.environ.get("RESEND_API_KEY", "").strip()
+          to_email = os.environ.get("RESEND_TO_EMAIL", "").strip()
+          if not api_key or not to_email:
+              print("RESEND_API_KEY or RESEND_TO_EMAIL not set; skipping email.")
+              raise SystemExit(0)
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          summary = ""
+          if summary_path and os.path.exists(summary_path):
+              with open(summary_path, "r", encoding="utf-8", errors="replace") as f:
+                  summary = f.read().strip()
+
+          status = os.environ.get("JOB_STATUS", "unknown")
+          run_url = os.environ.get("RUN_URL", "")
+          body = f"Workflow Status: {status}\nRun URL: {run_url}\n\n{summary}" if summary else f"Workflow Status: {status}\nRun URL: {run_url}"
+
+          payload = json.dumps({
+              "from": "GFG POTD Bot <onboarding@resend.dev>",
+              "to": [to_email],
+              "subject": f"GFG POTD Daily Report ({status})",
+              "text": body[:15000]
+          }).encode("utf-8")
+
+          req = urllib.request.Request(
+              "https://api.resend.com/emails",
+              data=payload,
+              headers={
+                  "Authorization": f"Bearer {api_key}",
+                  "Content-Type": "application/json",
+                  "User-Agent": "gfg-potd-bot/1.0"
+              },
+              method="POST"
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              print("Resend email sent:", resp.status, resp.read().decode("utf-8", errors="replace"))
+          EOF

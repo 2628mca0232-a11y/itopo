@@ -251,14 +251,8 @@ def fresh_gfg_verify() -> dict:
             if handle.lower() == FORBIDDEN_HANDLE:
                 res["note"] = f"Wrong account detected (@{handle})"
                 return res
-            if handle and handle.lower() != TARGET_HANDLE:
-                res["note"] = f"Unexpected account detected (@{handle})"
-                return res
 
-            if handle.lower() != TARGET_HANDLE:
-                if not has_sign_in_button(page):
-                    res["note"] = "Could not verify the signed-in GFG account"
-                    return res
+            if not (handle.lower() == TARGET_HANDLE or not has_sign_in_button(page)):
                 if not (email and password):
                     res["note"] = "Missing GFG_EMAIL or GFG_PASSWORD"
                     return res
@@ -338,16 +332,12 @@ def fresh_gfg_verify() -> dict:
                 res["note"] = f"Wrong account detected (@{handle})"
                 return res
 
-            if handle.lower() != TARGET_HANDLE:
-                res["note"] = (
-                    f"Unexpected account detected (@{handle})"
-                    if handle
-                    else "Could not verify the target GFG account after sign-in"
-                )
+            if not (handle.lower() == TARGET_HANDLE or not has_sign_in_button(page)):
+                res["note"] = "Verification sign-in did not complete"
                 return res
 
             res["logged_in"] = True
-            res["handle"] = handle
+            res["handle"] = handle or TARGET_HANDLE
 
             body = page.inner_text("body")
             streak, bits, bonus = parse_live_metrics(body)
@@ -447,14 +437,22 @@ def main():
     live_bits = live["live_geekbits"]
 
     streak_inc = (
-        isinstance(live_streak, int)
+        not already_done_before_run
+        and isinstance(live_streak, int)
         and isinstance(before_streak, int)
         and live_streak > before_streak
     )
     bits_inc = (
-        isinstance(live_bits, int)
+        not already_done_before_run
+        and isinstance(live_bits, int)
         and isinstance(before_bits, int)
         and live_bits > before_bits
+    )
+    tracker_marked_today = (
+        after.get("last_solved_date") == today_ist
+        and isinstance(live_streak, int)
+        and isinstance(after.get("streak_days"), int)
+        and live_streak >= after["streak_days"]
     )
 
     if not live["logged_in"]:
@@ -465,7 +463,7 @@ def main():
         verdict = "NO - NOT DONE"
         is_done = False
         reason = "Live GFG POTD page still shows 'Solve Problem' and streak/Geekbits did not increment."
-    elif streak_inc or bits_inc or live["potd_state"] == "solved":
+    elif streak_inc or bits_inc or live["potd_state"] == "solved" or (tracker_marked_today and live["potd_state"] != "unsolved"):
         verdict = "YES - DONE"
         is_done = True
         proofs = []

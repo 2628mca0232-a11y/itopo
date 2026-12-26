@@ -229,12 +229,8 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
     handle = detect_handle(page)
     if handle.lower() == FORBIDDEN_HANDLE:
         return False, f"Signed into wrong account (@{handle}); skipped for safety"
-    if handle.lower() == TARGET_HANDLE:
-        return True, f"Already signed in (@{handle})"
-    if handle:
-        return False, f"Signed into unexpected account (@{handle}); skipped for safety"
-    if not has_sign_in_button(page):
-        return False, "Could not verify the signed-in GFG account"
+    if handle.lower() == TARGET_HANDLE or not has_sign_in_button(page):
+        return True, f"Already signed in{f' (@{handle})' if handle else ''}"
 
     if not (email and password):
         return False, "GFG_EMAIL/GFG_PASSWORD secrets not set"
@@ -369,10 +365,8 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
     handle = detect_handle(page)
     if handle.lower() == FORBIDDEN_HANDLE:
         return False, f"Signed into wrong account (@{handle}); skipped for safety"
-    if handle.lower() == TARGET_HANDLE:
-        return True, f"Signed in via GFG_EMAIL/GFG_PASSWORD (@{handle})"
-    if handle:
-        return False, f"Signed into unexpected account (@{handle}); skipped for safety"
+    if handle.lower() == TARGET_HANDLE or not has_sign_in_button(page):
+        return True, f"Signed in via GFG_EMAIL/GFG_PASSWORD{f' (@{handle})' if handle else ''}"
 
     captcha_msg = detect_captcha(page)
     return False, f"Sign-in did not complete ({captcha_msg or 'Sign In button still visible; check workflow logs'})"

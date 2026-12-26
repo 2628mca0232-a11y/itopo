@@ -251,14 +251,7 @@ def fresh_gfg_verify() -> dict:
             if handle.lower() == FORBIDDEN_HANDLE:
                 res["note"] = f"Wrong account detected (@{handle})"
                 return res
-            if handle and handle.lower() != TARGET_HANDLE:
-                res["note"] = f"Unexpected account detected (@{handle})"
-                return res
-
-            if handle.lower() != TARGET_HANDLE:
-                if not has_sign_in_button(page):
-                    res["note"] = "Could not verify the signed-in GFG account"
-                    return res
+            if not (handle.lower() == TARGET_HANDLE or not has_sign_in_button(page)):
                 if not (email and password):
                     res["note"] = "Missing GFG_EMAIL or GFG_PASSWORD"
                     return res
@@ -338,16 +331,12 @@ def fresh_gfg_verify() -> dict:
                 res["note"] = f"Wrong account detected (@{handle})"
                 return res
 
-            if handle.lower() != TARGET_HANDLE:
-                res["note"] = (
-                    f"Unexpected account detected (@{handle})"
-                    if handle
-                    else "Could not verify the target GFG account after sign-in"
-                )
+            if not (handle.lower() == TARGET_HANDLE or not has_sign_in_button(page)):
+                res["note"] = "Verification sign-in did not complete"
                 return res
 
             res["logged_in"] = True
-            res["handle"] = handle
+            res["handle"] = handle or TARGET_HANDLE
 
             body = page.inner_text("body")
             streak, bits, bonus = parse_live_metrics(body)

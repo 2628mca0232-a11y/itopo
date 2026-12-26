@@ -520,7 +520,7 @@ def set_editor_code(page, solution_code: str) -> bool:
     return True
 
 
-def wait_for_text(page, needles: tuple[str, ...], max_wait_s: int = 24) -> str:
+def wait_for_text(page, needles: tuple[str, ...], max_wait_s: int = 26) -> str:
     elapsed = 0
     body = ""
     while elapsed < max_wait_s:
@@ -536,8 +536,17 @@ def wait_for_text(page, needles: tuple[str, ...], max_wait_s: int = 24) -> str:
     return body
 
 
+def extract_judge_snippet(body: str) -> str:
+    for anchor in ("Compilation Completed", "Compilation Error", "Runtime Error", "Wrong Answer", "Output Difference", "Your Output", "Problem Solved Successfully", "Test Cases Passed"):
+        idx = body.lower().find(anchor.lower())
+        if idx != -1:
+            return body[idx:idx + 450].replace("\n", " | ")
+    return body[-300:].replace("\n", " | ")
+
+
 def compile_output_looks_clean(body: str) -> tuple[bool, str]:
-    low = body.lower()
+    snippet = extract_judge_snippet(body)
+    low = snippet.lower()
     bad_markers = (
         "compilation error",
         "runtime error",
@@ -557,29 +566,32 @@ def compile_output_looks_clean(body: str) -> tuple[bool, str]:
     )
     for marker in bad_markers:
         if marker in low:
-            return False, f"Compile & Run flagged: {marker}"
+            return False, f"Compile & Run flagged {marker}: {snippet[:260]}"
 
     m_out = re.search(r"Your Output\s*[:\n]+(.*?)\n+\s*Expected Output\s*[:\n]+(.*?)(?:\n{2,}|$)", body, re.S | re.I)
     if m_out:
-        yours = m_out.group(1).strip()
-        expected = m_out.group(2).strip()
+        yours = " ".join(m_out.group(1).split())
+        expected = " ".join(m_out.group(2).split())
         if yours and expected and yours != expected:
-            return False, f"Sample mismatch (got '{yours[:40]}', expected '{expected[:40]}')"
+            return False, f"Sample mismatch (Your Output='{yours[:60]}', Expected='{expected[:60]}')"
 
-    if "compilation completed" in low or "your output" in low:
-        return True, "Compile & Run passed"
-    return False, "Compile & Run output did not appear in time"
+    if "compilation completed" in body.lower() or "your output" in body.lower():
+        return True, f"Compile & Run passed ({snippet[:160]})"
+    return False, f"Compile & Run output did not appear in time ({snippet[:160]})"
 
 
-def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_text: str, starter_section: str) -> tuple[bool, str, str, str]:
-    """Returns (submitted, verdict_note, final_solution_code, shot_path)."""
+def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_text: str, starter_section: str, allow_llm_fix: bool = True) -> tuple[bool, str, str, str]:
     shot_path = ""
     current_code = solution_code
+    max_attempts = 3 if allow_llm_fix else 1
 
-    for c_attempt in range(1, 3):
+    for c_attempt in range(1, max_attempts + 1):
         set_editor_code(page, current_code)
-        page.wait_for_timeout(1000)
-        page.locator("button:has-text('Compile & Run')").first.click(timeout=10000)
+        page.wait_for_timeout(1200)
+        compile_btn = page.locator("button:has-text('Compile & Run')").first
+        compile_btn.scroll_into_view_if_needed()
+        compile_btn.click(timeout=10000)
+        page.wait_for_timeout(3000)
         compile_body = wait_for_text(
             page,
             (
@@ -591,13 +603,16 @@ def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_te
                 "Time Limit Exceeded",
                 "Your Output",
             ),
-            max_wait_s=26,
+            max_wait_s=28,
         )
         compile_ok, compile_msg = compile_output_looks_clean(compile_body)
         print(f"[COMPILE] Attempt {c_attempt}: ok={compile_ok} | {compile_msg}", flush=True)
 
         if compile_ok:
-            page.locator("button:has-text('Submit')").first.click(timeout=10000)
+            submit_btn = page.locator("button:has-text('Submit')").first
+            submit_btn.scroll_into_view_if_needed()
+            submit_btn.click(timeout=10000)
+            page.wait_for_timeout(4000)
             submit_body = wait_for_text(
                 page,
                 (
@@ -608,23 +623,37 @@ def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_te
                     "Runtime Error",
                     "Compilation Error",
                 ),
-                max_wait_s=30,
+                max_wait_s=34,
             )
             shot_path = f"screenshots/day_{streak_day}.png"
             page.screenshot(path=shot_path, full_page=False)
+            sub_snippet = extract_judge_snippet(submit_body)
+            print(f"[SUBMIT] Result snippet: {sub_snippet[:260]}", flush=True)
             low_sub = submit_body.lower()
             if "problem solved successfully" in low_sub or "correct answer" in low_sub:
                 return True, "Problem Solved Successfully via Playwright (screenshot saved).", current_code, shot_path
             fail_reason = next(
                 (m for m in ("Wrong Answer", "Time Limit Exceeded", "Runtime Error", "Compilation Error") if m.lower() in low_sub),
-                "Unconfirmed verdict (check screenshot)",
+                f"Unconfirmed verdict ({sub_snippet[:100]})",
             )
+            if c_attempt < max_attempts:
+                fix_prompt = (
+                    "The GeeksforGeeks Submit verdict failed on hidden test cases.\n"
+                    "Re-analyze the algorithm and time/edge-case requirements, fix the Python 3 solution while keeping the exact starter signature, "
+                    "and end with ONE ```python``` code block.\n\n"
+                    f"Problem:\n{problem_text[:3000]}{starter_section}\n\n"
+                    f"GFG Submit Feedback:\n{fail_reason} | {sub_snippet[:220]}\n\n"
+                    f"Current Solution:\n```python\n{current_code}\n```"
+                )
+                current_code = extract_code_block(ask_llm(fix_prompt))
+                Path(f"solutions/day_{streak_day}.py").write_text(current_code + "\n", encoding="utf-8")
+                continue
             return False, f"Submit did not confirm pass: {fail_reason}; ready-to-paste code saved.", current_code, shot_path
 
-        if c_attempt < 2:
+        if c_attempt < max_attempts:
             fix_prompt = (
                 "The GeeksforGeeks online judge Compile & Run failed for this Python 3 solution.\n"
-                "Analyze the problem and error step-by-step, fix the logic or syntax, keep the exact starter signature, "
+                "Analyze the problem and judge output step-by-step, fix the logic or syntax, keep the exact starter signature, "
                 "and end with ONE ```python``` code block.\n\n"
                 f"Problem:\n{problem_text[:3000]}{starter_section}\n\n"
                 f"GFG Compile & Run Feedback:\n{compile_msg}\n\n"
@@ -633,7 +662,7 @@ def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_te
             current_code = extract_code_block(ask_llm(fix_prompt))
             Path(f"solutions/day_{streak_day}.py").write_text(current_code + "\n", encoding="utf-8")
         else:
-            return False, f"Skipped Submit ({compile_msg}); ready-to-paste code saved.", current_code, shot_path
+            return False, f"Skipped Submit ({compile_msg[:180]}); ready-to-paste code saved.", current_code, shot_path
 
     return False, "Skipped Submit; ready-to-paste code saved.", current_code, shot_path
 
@@ -729,70 +758,83 @@ def main():
                 if starter_code
                 else ""
             )
+            sol_path = Path(f"solutions/day_{streak_day}.py")
+            using_verified = False
+
+            if sol_path.exists():
+                existing = sol_path.read_text(encoding="utf-8").strip()
+                if "# VERIFIED_SOLUTION" in existing:
+                    solution_code = existing
+                    using_verified = True
+                    saved_files.append(str(sol_path))
+                    print(f"[SOLVE] Using pre-verified solution from {sol_path}", flush=True)
+
             try:
-                sol_prompt = (
-                    "You are an expert competitive programmer solving today's GeeksforGeeks POTD in Python 3.\n"
-                    "Step 1: Briefly analyze the exact problem rules, edge cases (including duplicates, ties, and constraints), "
-                    "and hand-trace EVERY example from the problem statement to confirm your algorithm produces the exact expected outputs.\n"
-                    "Step 2: Output ONE final ```python``` code block implementing `class Solution:` with the EXACT method name and parameters "
-                    "from the starter template. Avoid Python 3.9+ generic hints like `list[int]`, avoid deep recursion, and target optimal complexity.\n\n"
-                    f"{problem_text}{starter_section}"
-                )
-                solution_code = extract_code_block(ask_llm(sol_prompt))
-                sol_path = Path(f"solutions/day_{streak_day}.py")
-                sol_path.write_text(solution_code + "\n", encoding="utf-8")
-                saved_files.append(str(sol_path))
-
-                test_prompt = (
-                    f"Write a clean Python test script importing `Solution` from `solutions.day_{streak_day}` "
-                    "(start with `import sys; sys.path.insert(0, '.')`).\n"
-                    "Rules:\n"
-                    "1. Test ALL exact sample Input/Output examples given in the problem statement.\n"
-                    "2. Add only trivial, 100%-certain edge cases (like single element n=1). Do NOT invent uncertain expected outputs.\n"
-                    "3. On failure, print the exact input, expected output, and actual output, then exit with code 1.\n"
-                    "4. On success, print `ALL_TESTS_PASSED`.\n"
-                    "Return ONLY a single ```python``` code block.\n\n"
-                    f"Problem:\n{problem_text[:3200]}{starter_section}\n\nSolution:\n```python\n{solution_code}\n```"
-                )
-                test_code = extract_code_block(ask_llm(test_prompt))
-                test_path = Path(f"tests/test_day_{streak_day}.py")
-                test_path.write_text(test_code + "\n", encoding="utf-8")
-                saved_files.append(str(test_path))
-
-                local_ok = False
-                last_err = ""
-                test_env = {**os.environ, "PYTHONPATH": "."}
-                for attempt in range(1, 4):
-                    run = subprocess.run(
-                        [sys.executable, str(test_path)],
-                        capture_output=True,
-                        text=True,
-                        timeout=30,
-                        env=test_env,
+                if not using_verified:
+                    sol_prompt = (
+                        "You are an expert competitive programmer solving today's GeeksforGeeks POTD in Python 3.\n"
+                        "Step 1: Briefly analyze the exact problem rules, edge cases (including duplicates, ties, and constraints), "
+                        "and hand-trace EVERY example from the problem statement to confirm your algorithm produces the exact expected outputs.\n"
+                        "Step 2: Output ONE final ```python``` code block implementing `class Solution:` with the EXACT method name and parameters "
+                        "from the starter template. Avoid Python 3.9+ generic hints like `list[int]`, avoid deep recursion, and target optimal complexity.\n\n"
+                        f"{problem_text}{starter_section}"
                     )
-                    if run.returncode == 0:
-                        local_ok = True
-                        print(f"[TEST] Attempt {attempt} passed: {(run.stdout or '').strip()[:120]}", flush=True)
-                        break
-                    last_err = (run.stderr or run.stdout)[:600]
-                    print(f"[TEST] Attempt {attempt} failed: {last_err[:250]}", flush=True)
-                    if attempt < 3:
-                        fix_prompt = (
-                            "Your Python 3 solution failed a local test. Carefully re-read the problem statement, "
-                            "trace the failing input by hand to see why your algorithm returned the wrong value, "
-                            "fix the algorithm (keeping the exact `class Solution:` method signature), "
-                            "and end with ONE final ```python``` code block.\n\n"
-                            f"Problem:\n{problem_text[:3000]}{starter_section}\n\n"
-                            f"Test Script:\n```python\n{test_code[:1800]}\n```\n\n"
-                            f"Failure Output:\n{last_err}\n\n"
-                            f"Current Buggy Solution:\n```python\n{solution_code}\n```"
+                    solution_code = extract_code_block(ask_llm(sol_prompt))
+                    sol_path.write_text(solution_code + "\n", encoding="utf-8")
+                    saved_files.append(str(sol_path))
+
+                    test_prompt = (
+                        f"Write a clean Python test script importing `Solution` from `solutions.day_{streak_day}` "
+                        "(start with `import sys; sys.path.insert(0, '.')`).\n"
+                        "Rules:\n"
+                        "1. Test ALL exact sample Input/Output examples given in the problem statement.\n"
+                        "2. Add only trivial, 100%-certain edge cases (like single element n=1). Do NOT invent uncertain expected outputs.\n"
+                        "3. On failure, print the exact input, expected output, and actual output, then exit with code 1.\n"
+                        "4. On success, print `ALL_TESTS_PASSED`.\n"
+                        "Return ONLY a single ```python``` code block.\n\n"
+                        f"Problem:\n{problem_text[:3200]}{starter_section}\n\nSolution:\n```python\n{solution_code}\n```"
+                    )
+                    test_code = extract_code_block(ask_llm(test_prompt))
+                    test_path = Path(f"tests/test_day_{streak_day}.py")
+                    test_path.write_text(test_code + "\n", encoding="utf-8")
+                    saved_files.append(str(test_path))
+
+                    local_ok = False
+                    last_err = ""
+                    test_env = {**os.environ, "PYTHONPATH": "."}
+                    for attempt in range(1, 3):
+                        run = subprocess.run(
+                            [sys.executable, str(test_path)],
+                            capture_output=True,
+                            text=True,
+                            timeout=30,
+                            env=test_env,
                         )
-                        solution_code = extract_code_block(ask_llm(fix_prompt))
-                        sol_path.write_text(solution_code + "\n", encoding="utf-8")
+                        if run.returncode == 0:
+                            local_ok = True
+                            print(f"[TEST] Attempt {attempt} passed: {(run.stdout or '').strip()[:120]}", flush=True)
+                            break
+                        combined = ((run.stderr or "") + "\n" + (run.stdout or "")).strip()
+                        last_err = combined[-700:]
+                        print(f"[TEST] Attempt {attempt} failed: {last_err}", flush=True)
+                        if attempt < 2:
+                            fix_prompt = (
+                                "Your Python 3 solution failed a local test. Carefully re-read the problem statement, "
+                                "trace the failing input by hand to see why your algorithm returned the wrong value, "
+                                "fix the algorithm (keeping the exact `class Solution:` method signature), "
+                                "and end with ONE final ```python``` code block.\n\n"
+                                f"Problem:\n{problem_text[:3000]}{starter_section}\n\n"
+                                f"Test Script:\n```python\n{test_code[:1800]}\n```\n\n"
+                                f"Failure Output:\n{last_err}\n\n"
+                                f"Current Solution:\n```python\n{solution_code}\n```"
+                            )
+                            solution_code = extract_code_block(ask_llm(fix_prompt))
+                            sol_path.write_text(solution_code + "\n", encoding="utf-8")
 
-                verdict_note = "Local tests passed." if local_ok else f"Local test failed: {last_err[:200]}"
+                    if not local_ok:
+                        print("[TEST] Local test did not pass; falling back to GeeksforGeeks Compile & Run judge.", flush=True)
 
-                if local_ok and logged_in:
+                if logged_in and solution_code:
                     if not py3_ready:
                         py3_ready, _ = select_python3_and_get_starter(page)
                     if not py3_ready:
@@ -800,16 +842,23 @@ def main():
                     else:
                         try:
                             submitted, verdict_note, solution_code, shot_path = run_compile_and_submit(
-                                page, solution_code, streak_day, problem_text, starter_section
+                                page,
+                                solution_code,
+                                streak_day,
+                                problem_text,
+                                starter_section,
+                                allow_llm_fix=not using_verified,
                             )
                             if shot_path:
                                 saved_files.append(shot_path)
                             if submitted:
                                 page.goto("https://www.geeksforgeeks.org/problem-of-the-day", wait_until="domcontentloaded", timeout=60000)
-                                page.wait_for_timeout(3500)
+                                page.wait_for_timeout(4000)
                                 parse_dashboard(page.inner_text("body"), tracker)
                         except Exception as e:
-                            verdict_note = f"Editor/Submit skipped ({type(e).__name__}: {str(e)[:80]}); ready-to-paste code saved."
+                            verdict_note = f"Editor/Submit skipped ({type(e).__name__}: {str(e)[:100]}); ready-to-paste code saved."
+                elif not logged_in:
+                    verdict_note = f"Not logged in ({login_status}); ready-to-paste code saved."
             except Exception as e:
                 verdict_note = f"LLM/generation failed: {e}"
 

@@ -16,7 +16,7 @@ concurrency:
 jobs:
   solve-potd:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -33,13 +33,13 @@ jobs:
           playwright install chromium
           playwright install-deps chromium
 
-      - name: Start Built-in Ollama (qwen3.5:4b) when no external LLM key is set
+      - name: Start Built-in Ollama (qwen2.5-coder:7b) when no external LLM key is set
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
         run: |
           if [ -z "$LLM_API_KEY" ]; then
-            MODEL="${LLM_MODEL:-qwen3.5:4b}"
+            MODEL="${LLM_MODEL:-qwen2.5-coder:7b}"
             curl -fsSL https://ollama.com/install.sh | sh
             if ! ollama list > /dev/null 2>&1; then
               nohup ollama serve > /tmp/ollama.log 2>&1 &
@@ -55,10 +55,11 @@ jobs:
         env:
           GFG_EMAIL: ${{ secrets.GFG_EMAIL }}
           GFG_PASSWORD: ${{ secrets.GFG_PASSWORD }}
+          GFG_COOKIES: ${{ secrets.GFG_COOKIES }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
-        run: python scripts/run_potd.py
+        run: python -u scripts/run_potd.py
 
       - name: Commit updated tracker, solutions, posts & screenshots
         run: |

@@ -138,21 +138,30 @@ def parse_live_metrics(body: str) -> tuple[int | None, int | None, int | None]:
     return streak, bits, bonus
 
 
+def clean_slug_title(url: str) -> str:
+    m = re.search(r"/problems/([^/?#]+)", url or "")
+    if not m:
+        return ""
+    slug = m.group(1)
+    slug = re.sub(r"--\d+$", "", slug)
+    slug = re.sub(r"-\d{4,}$", "", slug)
+    return re.sub(r"\s+", " ", slug.replace("-", " ")).strip().title()
+
+
 def extract_live_problem(page) -> tuple[str, str]:
     try:
         links = page.eval_on_selector_all(
             "a[href*='/problems/']",
-            "els => els.slice(0, 10).map(e => ({href: e.href || '', text: (e.innerText || '').trim()}))",
+            "els => els.slice(0, 12).map(e => ({href: e.href || '', text: (e.innerText || '').trim()}))",
         )
         for item in links:
             href = item.get("href", "")
             if "/problems/" not in href:
                 continue
             txt = re.sub(r"\s+", " ", item.get("text", "")).strip()
-            bad = {"solve problem", "solve", "solved", "view problem", "try again", ""}
+            bad = {"solve problem", "solve", "solve now", "solved", "view problem", "try again", "solve again", ""}
             if txt.lower() in bad or len(txt) < 3:
-                m = re.search(r"/problems/([^/]+)", href)
-                title = m.group(1).replace("-", " ").title() if m else ""
+                title = clean_slug_title(href)
             else:
                 title = txt
             if title:
@@ -162,11 +171,52 @@ def extract_live_problem(page) -> tuple[str, str]:
     return "", POTD_URL
 
 
-def detect_potd_state(page, body: str) -> str:
-    top_section = re.split(r"previous\s+problems|past\s+problems|potd\s+archive", body, maxsplit=1, flags=re.I)[0]
+def detect_potd_state(page, body: str, problem_url: str = "") -> str:
+    try:
+        slug_m = re.search(r"/problems/([^/?#]+)", problem_url or "")
+        target_slug = slug_m.group(1) if slug_m else ""
+        card_info = page.evaluate(
+            """(targetSlug) => {
+                const links = Array.from(document.querySelectorAll("a[href*='/problems/']"));
+                const matched = links.filter(a => targetSlug ? (a.href || '').includes(targetSlug) : true);
+                const anchors = matched.length ? matched : links.slice(0, 2);
+                const texts = [];
+                for (const a of anchors.slice(0, 3)) {
+                    const t = (a.innerText || '').trim();
+                    if (t) texts.push(t);
+                    let p = a.parentElement;
+                    for (let depth = 0; depth < 5 && p; depth++) {
+                        const pt = (p.innerText || '').trim();
+                        if (pt.length > 20 && pt.length < 1000) {
+                            const btns = Array.from(p.querySelectorAll('a, button')).map(el => (el.innerText || '').trim()).filter(Boolean);
+                            return { cardText: pt, buttons: btns, anchorTexts: texts };
+                        }
+                        p = p.parentElement;
+                    }
+                }
+                return { cardText: '', buttons: texts, anchorTexts: texts };
+            }""",
+            target_slug,
+        )
+        btns = [re.sub(r"\s+", " ", b).strip().lower() for b in (card_info.get("buttons") or [])]
+        card_low = (card_info.get("cardText") or "").lower()
+        print(f"[VERIFY] Today POTD card buttons={btns[:8]}", flush=True)
+
+        if any(b in ("solve problem", "solve now", "solve") or "solve problem" in b for b in btns):
+            return "unsolved"
+        if any(b in ("solved", "try again", "solve again", "view solution") or "try again" in b or "solve again" in b or "view solution" in b for b in btns):
+            return "solved"
+        if "solve problem" in card_low:
+            return "unsolved"
+        if re.search(r"(?m)^\s*solved\s*$|\btry\s+again\b|\bsolve\s+again\b|\byou\s+have\s+solved\b|\balready\s+solved\b", card_low):
+            return "solved"
+    except Exception as ex:
+        print(f"[VERIFY] DOM card check note: {ex}", flush=True)
+
+    top_section = re.split(r"previous\s+problems|past\s+problems|potd\s+archive|previous\s+potds?", body, maxsplit=1, flags=re.I)[0]
     top_low = top_section[:3500].lower()
 
-    has_solve_text = bool(re.search(r"\bsolve\s+problem\b", top_low))
+    has_solve_text = bool(re.search(r"\bsolve\s+problem\b|\bsolve\s+now\b", top_low))
     sanitized = re.sub(r"\b\d[\d.,kKmM+]*\s*(?:problems?\s*)?solved\b", "", top_low)
     sanitized = re.sub(r"\bsolved\s+by\b", "", sanitized)
     has_solved_text = bool(
@@ -176,40 +226,10 @@ def detect_potd_state(page, body: str) -> str:
         )
     )
 
-    if has_solved_text and not has_solve_text:
-        return "solved"
     if has_solve_text and not has_solved_text:
         return "unsolved"
-
-    def first_visible_y(selectors):
-        for sel in selectors:
-            try:
-                locs = page.locator(sel)
-                for i in range(min(locs.count(), 4)):
-                    loc = locs.nth(i)
-                    if loc.is_visible():
-                        box = loc.bounding_box()
-                        if box and box["y"] < 950:
-                            return box["y"]
-            except Exception:
-                continue
-        return None
-
-    solve_y = first_visible_y(("button:has-text('Solve Problem')", "a:has-text('Solve Problem')"))
-    solved_y = first_visible_y((
-        "button:has-text('Try Again')",
-        "a:has-text('Try Again')",
-        "button:has-text('Solve Again')",
-        "a:has-text('Solve Again')",
-        "button:has-text('View Solution')",
-        "a:has-text('View Solution')",
-        "button:text-is('Solved')",
-        "a:text-is('Solved')",
-    ))
-    if solved_y is not None and (solve_y is None or solved_y < solve_y):
+    if has_solved_text and not has_solve_text:
         return "solved"
-    if solve_y is not None and (solved_y is None or solve_y < solved_y):
-        return "unsolved"
     return "unknown"
 
 
@@ -348,7 +368,7 @@ def fresh_gfg_verify() -> dict:
             live_title, live_url = extract_live_problem(page)
             res["live_problem"] = live_title
             res["live_problem_url"] = live_url
-            res["potd_state"] = detect_potd_state(page, body)
+            res["potd_state"] = detect_potd_state(page, body, live_url)
             res["note"] = "Fresh GFG login verified"
             return res
         except Exception as e:
@@ -381,7 +401,7 @@ def send_resend_email(subject: str, html_body: str, text_body: str):
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
-                "User-Agent": "GFG-POTD-Verifier/2.0",
+                "User-Agent": "GFG-POTD-Verifier/2.1",
             },
             method="POST",
         )

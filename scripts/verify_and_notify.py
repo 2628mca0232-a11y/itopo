@@ -9,6 +9,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from recovery import require_email_configuration
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CHALLENGE_START = date(2026, 12, 24)
@@ -381,9 +382,7 @@ def fresh_gfg_verify() -> dict:
 def send_resend_email(subject: str, html_body: str, text_body: str):
     api_key = os.getenv("RESEND_API_KEY", "").strip()
     to_email = os.getenv("RESEND_TO_EMAIL", "").strip()
-    if not api_key or not to_email:
-        print("RESEND_API_KEY or RESEND_TO_EMAIL not set; skipping email.", flush=True)
-        return
+    require_email_configuration(api_key, to_email)
 
     payload = json.dumps({
         "from": "GFG POTD Bot <onboarding@resend.dev>",

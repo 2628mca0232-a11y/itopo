@@ -6,6 +6,7 @@ sys.path.insert(0, "scripts")
 from recovery import (
     extract_code_block,
     is_transient_failure,
+    require_email_configuration,
     retry_transient,
     validate_solution_code,
 )
@@ -26,6 +27,13 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn("class Solution", validate_solution_code("def solve(): pass", "solve"))
         self.assertIn("starter method", validate_solution_code(source, "missing"))
         self.assertIn("syntax", validate_solution_code("class Solution\n", "solve"))
+
+    def test_requires_both_email_settings(self):
+        require_email_configuration("api-key", "recipient@example.test")
+        with self.assertRaisesRegex(RuntimeError, "RESEND_API_KEY"):
+            require_email_configuration("", "recipient@example.test")
+        with self.assertRaisesRegex(RuntimeError, "RESEND_TO_EMAIL"):
+            require_email_configuration("api-key", "")
 
     def test_retries_transient_failure_then_succeeds(self):
         calls = 0

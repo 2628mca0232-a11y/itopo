@@ -41,6 +41,16 @@ def validate_solution_code(source: str, expected_method: str | None = None) -> s
     return None
 
 
+def require_email_configuration(api_key: str, recipient: str) -> None:
+    missing = []
+    if not api_key:
+        missing.append("RESEND_API_KEY")
+    if not recipient:
+        missing.append("RESEND_TO_EMAIL")
+    if missing:
+        raise RuntimeError(f"Email delivery configuration missing: {', '.join(missing)}")
+
+
 def is_transient_failure(error: Exception) -> bool:
     if isinstance(error, urllib.error.HTTPError):
         return error.code in {408, 429, 500, 502, 503, 504}

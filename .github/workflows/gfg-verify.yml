@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       force_email:
-        description: 'Send email even if today is already DONE (for testing)'
+        description: 'Legacy option; successful checks always send email'
         type: boolean
         default: false
 
@@ -52,7 +52,7 @@ jobs:
           POTD_RUN_DETAILS: ${{ steps.solver-run.outputs.details }}
           POTD_RUN_URL: ${{ steps.solver-run.outputs.url }}
           SOLVER_OUTCOME: watchdog
-          NOTIFY_ONLY_IF_NOT_DONE: ${{ inputs.force_email == true && 'false' || 'true' }}
+          NOTIFY_ONLY_IF_NOT_DONE: 'false'
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           cp streak_tracker.json /tmp/before_tracker.json 2>/dev/null || echo '{}' > /tmp/before_tracker.json

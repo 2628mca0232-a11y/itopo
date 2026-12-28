@@ -6,13 +6,16 @@ on:
   workflow_dispatch:
     inputs:
       force_email:
-        description: 'Legacy option; successful checks always send email'
+        description: 'Send email even when today is already solved'
         type: boolean
         default: false
 
 concurrency:
   group: gfg-potd-watchdog
   cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   verify-only:
@@ -24,10 +27,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -59,7 +62,7 @@ jobs:
           POTD_RETRY_STATUS: ${{ steps.solver-run.outputs.retry_status }}
           POTD_RETRY_DETAILS: ${{ steps.solver-run.outputs.retry_details }}
           SOLVER_OUTCOME: watchdog
-          NOTIFY_ONLY_IF_NOT_DONE: 'false'
+          NOTIFY_ONLY_IF_NOT_DONE: ${{ inputs.force_email && 'false' || 'true' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           cp streak_tracker.json /tmp/before_tracker.json 2>/dev/null || echo '{}' > /tmp/before_tracker.json

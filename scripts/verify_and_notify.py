@@ -443,6 +443,8 @@ def main():
     potd_run_status = os.getenv("POTD_RUN_STATUS", "").strip().upper()
     potd_run_details = os.getenv("POTD_RUN_DETAILS", "").strip()
     potd_run_url = os.getenv("POTD_RUN_URL", "").strip()
+    potd_retry_status = os.getenv("POTD_RETRY_STATUS", "").strip().upper()
+    potd_retry_details = os.getenv("POTD_RETRY_DETAILS", "").strip()
     solver_run_issue = bool(potd_run_status and potd_run_status != "SUCCESS")
     run_mode = os.getenv("RUN_MODE", "WATCHDOG" if solver_outcome == "watchdog" else "DAILY SOLVER").strip().upper()
     run_url = os.getenv("RUN_URL", "").strip()
@@ -540,6 +542,11 @@ def main():
         solver_run_html = f"""
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Daily GitHub Solver Run</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;">{e(potd_run_status)}</td></tr>
         <tr><td colspan="2" style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#4b5563;">{run_details_html}</td></tr>"""
+    retry_html = ""
+    if potd_retry_status:
+        retry_html = f"""
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Fallback Retry</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;">{e(potd_retry_status)}</td></tr>
+        <tr><td colspan="2" style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#4b5563;">{e(potd_retry_details)}</td></tr>"""
 
     html_body = f"""<!DOCTYPE html>
 <html>
@@ -570,6 +577,7 @@ def main():
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Live POTD Status</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:600;text-align:right;">{e(live['potd_state'].upper())}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Solver Step</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;">{e(solver_outcome.upper())}</td></tr>
         {solver_run_html}
+        {retry_html}
         <tr><td style="padding:10px 14px;font-size:13px;color:#4b5563;">Checked At</td><td style="padding:10px 14px;font-size:13px;text-align:right;">{e(checked_ts)}</td></tr>
       </table>
       {diag_html}
@@ -593,6 +601,8 @@ def main():
         f"Live POTD State: {live['potd_state']}\n"
         f"Daily GitHub Solver Run: {potd_run_status or 'not checked'}"
         f"{f' — {potd_run_details}' if potd_run_details else ''}\n"
+        f"Fallback Retry: {potd_retry_status or 'not attempted'}"
+        f"{f' — {potd_retry_details}' if potd_retry_details else ''}\n"
         f"Checked At: {checked_ts}\n"
         f"Problem URL: {problem_url}\n"
         f"Run URL: {run_url}\n"
@@ -610,6 +620,7 @@ def main():
                 f"- **Proof:** {reason}\n"
                 f"- **Live Streak:** `{streak_text}` | **Live Geekbits:** `{bits_text}` | **POTD State:** `{live['potd_state']}`\n"
                 f"- **Daily GitHub Solver Run:** `{potd_run_status or 'not checked'}` {potd_run_details}\n"
+                f"- **Fallback Retry:** `{potd_retry_status or 'not attempted'}` {potd_retry_details}\n"
             )
 
     notify_only_if_not_done = os.getenv("NOTIFY_ONLY_IF_NOT_DONE", "false").strip().lower() in ("1", "true", "yes")

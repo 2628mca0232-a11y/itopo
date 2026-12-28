@@ -1,9 +1,16 @@
+import json
 import sys
 import unittest
 from datetime import date
+from urllib.error import HTTPError
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, "scripts")
-from check_solver_run import summarize_runs
+from check_solver_run import (
+    maybe_dispatch_solver_retry,
+    retry_decision,
+    summarize_runs,
+)
 
 
 class SolverRunMonitorTests(unittest.TestCase):
@@ -86,6 +93,101 @@ class SolverRunMonitorTests(unittest.TestCase):
         ]
 
         self.assertEqual(summarize_runs(runs, date(2026, 12, 27))["status"], "MISSING")
+
+    def test_requests_one_fallback_when_no_run_exists(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.__exit__.return_value = False
+
+        with patch("check_solver_run.urllib.request.urlopen", return_value=response) as urlopen:
+            result = maybe_dispatch_solver_retry(
+                [],
+                None,
+                "owner/repository",
+                "token",
+                "main",
+                date(2026, 12, 27),
+            )
+
+        self.assertEqual(result["status"], "REQUESTED")
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.method, "POST")
+        self.assertIn("/actions/workflows/gfg-potd.yml/dispatches", request.full_url)
+        self.assertEqual(json.loads(request.data), {"ref": "main"})
+
+    def test_dispatches_after_failure_only_if_no_manual_run_already_exists(self):
+        failed_schedule = {
+            "id": 14,
+            "event": "schedule",
+            "created_at": "2026-12-27T03:17:00Z",
+            "status": "completed",
+            "conclusion": "failure",
+        }
+        self.assertEqual(retry_decision([failed_schedule], date(2026, 12, 27))["status"], "DISPATCH")
+
+        prior_manual_dispatch = {
+            **failed_schedule,
+            "id": 15,
+            "event": "workflow_dispatch",
+            "created_at": "2026-12-27T05:00:00Z",
+        }
+        self.assertEqual(
+            retry_decision([failed_schedule, prior_manual_dispatch], date(2026, 12, 27))["status"],
+            "SKIPPED_RETRY_CAP",
+        )
+
+    def test_does_not_retry_success_or_in_progress_runs(self):
+        base_run = {
+            "id": 16,
+            "event": "schedule",
+            "created_at": "2026-12-27T03:17:00Z",
+        }
+
+        succeeded = retry_decision(
+            [{**base_run, "status": "completed", "conclusion": "success"}],
+            date(2026, 12, 27),
+        )
+        running = retry_decision(
+            [{**base_run, "status": "in_progress", "conclusion": None}],
+            date(2026, 12, 27),
+        )
+
+        self.assertEqual(succeeded["status"], "SKIPPED_SUCCESS")
+        self.assertEqual(running["status"], "SKIPPED_IN_PROGRESS")
+
+    def test_does_not_dispatch_when_run_status_cannot_be_read(self):
+        result = maybe_dispatch_solver_retry(
+            None,
+            "GitHub Actions API returned HTTP 403.",
+            "owner/repository",
+            "token",
+            "main",
+            date(2026, 12, 27),
+        )
+
+        self.assertEqual(result["status"], "UNAVAILABLE")
+        self.assertIn("No fallback was started", result["details"])
+
+    def test_surfaces_dispatch_api_failure(self):
+        error = HTTPError(
+            "https://api.github.com",
+            403,
+            "forbidden",
+            {},
+            None,
+        )
+        with patch("check_solver_run.urllib.request.urlopen", side_effect=error):
+            result = maybe_dispatch_solver_retry(
+                [],
+                None,
+                "owner/repository",
+                "token",
+                "main",
+                date(2026, 12, 27),
+            )
+
+        self.assertEqual(result["status"], "FAILED")
+        self.assertIn("HTTP 403", result["details"])
 
 
 if __name__ == "__main__":

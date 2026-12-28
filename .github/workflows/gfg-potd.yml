@@ -14,6 +14,9 @@ concurrency:
   group: gfg-potd-daily
   cancel-in-progress: false
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
   solve-potd:
     runs-on: ubuntu-latest
@@ -21,10 +24,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -49,6 +52,8 @@ jobs:
           EOF
 
       - name: Install Playwright & OpenAI SDK
+        id: install-deps
+        if: steps.precheck.outputs.already_done != 'true'
         run: |
           pip install playwright openai
           playwright install chromium
@@ -75,6 +80,7 @@ jobs:
 
       - name: Run Daily GFG POTD Bot
         id: solver
+        if: steps.precheck.outputs.already_done != 'true'
         env:
           GFG_EMAIL: ${{ secrets.GFG_EMAIL }}
           GFG_PASSWORD: ${{ secrets.GFG_PASSWORD }}
@@ -87,15 +93,15 @@ jobs:
           python -u scripts/run_potd.py 2>&1 | tee /tmp/solver.log
 
       - name: Upload Debug Screenshots on Failure
-        if: failure()
-        uses: actions/upload-artifact@v4
+        if: failure() && steps.precheck.outputs.already_done != 'true'
+        uses: actions/upload-artifact@v7
         with:
           name: debug-screenshots
           path: debug_*.png
           if-no-files-found: ignore
 
       - name: Commit Updated Streak Tracker
-        if: always()
+        if: always() && steps.precheck.outputs.already_done != 'true'
         run: |
           git config user.name "GFG POTD Bot"
           git config user.email "bot@users.noreply.github.com"
@@ -109,7 +115,7 @@ jobs:
           fi
 
       - name: Independent GFG Verify & Email via Resend
-        if: always()
+        if: always() && steps.precheck.outputs.already_done != 'true' && steps.install-deps.outcome == 'success'
         env:
           GFG_EMAIL: ${{ secrets.GFG_EMAIL }}
           GFG_PASSWORD: ${{ secrets.GFG_PASSWORD }}

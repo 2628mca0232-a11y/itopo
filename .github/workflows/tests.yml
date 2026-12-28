@@ -21,11 +21,12 @@ jobs:
           python-version: "3.11"
 
       - name: Compile Python modules
-        run: python -m py_compile scripts/run_potd.py scripts/verify_and_notify.py scripts/recovery.py scripts/check_solver_run.py solutions/day_3.py solutions/day_4.py
+        run: python -m py_compile scripts/run_potd.py scripts/verify_and_notify.py scripts/recovery.py scripts/check_solver_run.py solutions/day_3.py solutions/day_4.py solutions/day_5.py
 
       - name: Run solution and recovery tests
         run: |
           python tests/test_day_3.py
           python tests/test_day_4.py
+          python tests/test_day_5.py
           python tests/test_recovery.py
           python tests/test_check_solver_run.py

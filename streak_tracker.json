@@ -2,12 +2,12 @@
   "target_handle": "@amandapki0",
   "streak_start": "2026-12-24",
   "end_date": "2027-01-16",
-  "challenge_day": 4,
-  "geekbits": 15,
-  "streak_days": 4,
-  "days_to_bonus_8": 4,
+  "challenge_day": 5,
+  "geekbits": 16,
+  "streak_days": 5,
+  "days_to_bonus_8": 3,
   "dec_2026_solved": 13,
   "coding_score": 56,
-  "last_solved_date": "2026-12-27",
-  "last_problem": "Lexicographically Largest Bitonic Sequence"
+  "last_solved_date": "2026-12-28",
+  "last_problem": "Sum of Subarray Ranges"
 }

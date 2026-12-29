@@ -1,6 +1,12 @@
 class Solution:
     def minSubsets(self, arr: list[int]) -> int:
-        # Use a set to find the number of unique elements
-        unique_elements = set(arr)
-        # The number of unique elements is the minimum number of subsets needed
-        return len(unique_elements)
+        seen = set()
+        subsets = 0
+        
+        for num in arr:
+            if num in seen:
+                subsets += 1
+                seen = set()  # Reset the seen set for the new subset
+            seen.add(num)
+        
+        return subsets + 1

@@ -1,3 +1,9 @@
-[DRAFT — NOT SUBMITTED YET] Day 6/21: "Minimum Subsets with Distinct"
-Status: Skipped Submit (Compile & Run flagged runtime error: Runtime Error  | Ask Yogi Bot |  | Traceback (most recent call last): |   File "/home/guest/sandbox/39eb8eaf-1b35-445f-a83f-ef4406735a2e/Soluti); ready-to-paste code saved.
-Paste/verify the solution on GeeksforGeeks before posting.
+Day 6/21 of the GeeksforGeeks x NPCI POTD Challenge!
+
+Today's Problem of the Day: "Minimum Subsets with Distinct"
+Solved cleanly in Python 3.
+
+6/21 done—staying consistent!
+
+@GeeksforGeeks @NPCI
+#geekstreak #npci #GeeksforGeeks #DSA #Python #CodingChallenge

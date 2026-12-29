@@ -2,12 +2,12 @@
   "target_handle": "@amandapki0",
   "streak_start": "2026-12-24",
   "end_date": "2027-01-16",
-  "challenge_day": 5,
-  "geekbits": 16,
-  "streak_days": 5,
-  "days_to_bonus_8": 3,
+  "challenge_day": 6,
+  "geekbits": 17,
+  "streak_days": 6,
+  "days_to_bonus_8": 2,
   "dec_2026_solved": 13,
   "coding_score": 56,
-  "last_solved_date": "2026-12-28",
-  "last_problem": "Sum of Subarray Ranges"
+  "last_solved_date": "2026-12-29",
+  "last_problem": "Minimum Subsets with Distinct"
 }

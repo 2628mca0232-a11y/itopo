@@ -830,7 +830,8 @@ def main():
                 break
 
         prob_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
-        if re.search(r"(?<!Un)\bSolved\b", prob_body[:600]) and logged_in:
+        prob_head = re.sub(r"\b\d[\d.,kKmM+]*\s*(?:problems?\s*)?solved\b|\bsolved\s+by\b", "", prob_body[:600], flags=re.I)
+        if re.search(r"(?<!Un)\bSolved\b", prob_head) and logged_in:
             already_solved = True
             verdict_note = "Confirmed Solved on GeeksforGeeks."
 
@@ -869,7 +870,7 @@ def main():
                     solution_code = extract_code_block(ask_llm(sol_prompt))
                     sol_path.write_text(solution_code + "\n", encoding="utf-8")
                     saved_files.append(str(sol_path))
-
+                generated_test = False
                 if test_path.exists():
                     test_code = test_path.read_text(encoding="utf-8")
                     print(f"[TEST] Reusing existing tests from {test_path}", flush=True)
@@ -888,6 +889,7 @@ def main():
                     test_code = extract_code_block(ask_llm(test_prompt))
                     test_path.write_text(test_code + "\n", encoding="utf-8")
                     saved_files.append(str(test_path))
+                    generated_test = True
 
                 local_ok = False
                 last_err = ""
@@ -945,6 +947,10 @@ def main():
                     verdict_note = (
                         f"Local validation failed; skipped judge submission. {last_err[:220]}"
                     )
+                    if generated_test:
+                        test_path.unlink(missing_ok=True)
+                        if str(test_path) in saved_files:
+                            saved_files.remove(str(test_path))
 
                 if logged_in and solution_code and local_ok:
                     if not py3_ready:

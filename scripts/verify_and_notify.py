@@ -9,7 +9,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from recovery import require_email_configuration
+from recovery import parse_live_metrics, require_email_configuration
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CHALLENGE_START = date(2026, 12, 24)
@@ -83,6 +83,43 @@ def has_sign_in_button(page) -> bool:
             continue
     return False
 
+def detect_captcha(page) -> bool:
+    try:
+        for sel in (
+            "iframe[src*='recaptcha']",
+            "iframe[src*='hcaptcha']",
+            "iframe[src*='turnstile']",
+            ".g-recaptcha",
+            ".h-captcha",
+        ):
+            if page.locator(sel).count() > 0:
+                return True
+        body_low = (page.inner_text("body") or "")[:3000].lower()
+        return any(
+            marker in body_low
+            for marker in ("verify you are human", "complete the captcha", "i'm not a robot")
+        )
+    except Exception:
+        return False
+
+
+def is_authenticated_session(page, handle: str) -> bool:
+    if handle.lower() == FORBIDDEN_HANDLE:
+        return False
+    if handle.lower() == TARGET_HANDLE:
+        return True
+    if has_sign_in_button(page) or detect_captcha(page):
+        return False
+    try:
+        body_low = (page.inner_text("body") or "")[:3000].lower()
+        return any(
+            marker in body_low
+            for marker in ("geekbits", "problem of the day", "current streak")
+        )
+    except Exception:
+        return False
+
+
 
 def find_visible(page, selectors):
     for frame in [page.main_frame] + [f for f in page.frames if f != page.main_frame]:
@@ -99,44 +136,6 @@ def find_visible(page, selectors):
             except Exception:
                 continue
     return None, None
-
-
-def parse_live_metrics(body: str) -> tuple[int | None, int | None, int | None]:
-    bits = None
-    streak = None
-    bonus = None
-
-    m_bits = re.search(r"(\d+)\s*Geekbits", body, re.I)
-    if m_bits:
-        bits = int(m_bits.group(1))
-
-    m_bonus = re.search(r"(\d+)\s*days?\s+to\s+go\s+for\s+bonus", body, re.I)
-    if m_bonus:
-        bonus = int(m_bonus.group(1))
-
-    anchored_patterns = [
-        r"(?:current\s+)?streak[^0-9]{0,35}(\d+)\s*Days?",
-        r"(\d+)\s*Days?\s*(?:current\s+)?streak",
-        r"(\d+)\s*Days?\s*(?:\n|\s){0,15}\d+\s*days?\s+to\s+go\s+for\s+bonus",
-        r"Geekbits[\s\S]{0,160}?(\d+)\s*Days?",
-        r"(\d+)\s*Days?[\s\S]{0,160}?Geekbits",
-    ]
-    for pat in anchored_patterns:
-        m = re.search(pat, body, re.I)
-        if m:
-            streak = int(m.group(1))
-            break
-
-    if streak is None:
-        top_part = re.split(r"previous\s+problems|past\s+problems|potd\s+archive", body, maxsplit=1, flags=re.I)[0]
-        for m in re.finditer(r"(\d+)\s*Days?", top_part, re.I):
-            ctx = top_part[max(0, m.start() - 40):min(len(top_part), m.end() + 40)].lower()
-            if any(w in ctx for w in ("refund", "trial", "offer", "validity", "bonus", "to go")):
-                continue
-            streak = int(m.group(1))
-            break
-
-    return streak, bits, bonus
 
 
 def clean_slug_title(url: str) -> str:
@@ -273,7 +272,7 @@ def fresh_gfg_verify() -> dict:
                 res["note"] = f"Wrong account detected (@{handle})"
                 return res
 
-            if not (handle.lower() == TARGET_HANDLE or not has_sign_in_button(page)):
+            if not is_authenticated_session(page, handle):
                 if not (email and password):
                     res["note"] = "Missing GFG_EMAIL or GFG_PASSWORD"
                     return res
@@ -353,7 +352,7 @@ def fresh_gfg_verify() -> dict:
                 res["note"] = f"Wrong account detected (@{handle})"
                 return res
 
-            if not (handle.lower() == TARGET_HANDLE or not has_sign_in_button(page)):
+            if not is_authenticated_session(page, handle):
                 res["note"] = "Verification sign-in did not complete"
                 return res
 

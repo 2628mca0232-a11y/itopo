@@ -123,7 +123,7 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL }}
           SOLVER_OUTCOME: ${{ steps.solver.outcome }}
-          RUN_MODE: ${{ steps.precheck.outputs.already_done == 'true' && 'ALREADY SOLVED CHECK' || 'DAILY SOLVER' }}
+          RUN_MODE: 'DAILY SOLVER'
           NOTIFY_ONLY_IF_NOT_DONE: 'false'
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python -u scripts/verify_and_notify.py

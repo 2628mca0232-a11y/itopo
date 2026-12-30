@@ -739,11 +739,11 @@ def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_te
                 f"Current Solution:\n```python\n{current_code}\n```"
             )
             candidate = extract_code_block(ask_llm(fix_prompt))
-                val_err = validate_solution_code(candidate, expected_method)
-                if val_err:
-                    print(f"[SUBMIT] Fix rejected: {val_err}", flush=True)
-                    return False, f"Fix invalid ({val_err}); ready-to-paste code saved.", current_code, shot_path
-                current_code = candidate
+            val_err = validate_solution_code(candidate, expected_method)
+            if val_err:
+                print(f"[SUBMIT] Fix rejected: {val_err}", flush=True)
+                return False, f"Fix invalid ({val_err}); ready-to-paste code saved.", current_code, shot_path
+            current_code = candidate
             Path(f"solutions/day_{streak_day}.py").write_text(current_code + "\n", encoding="utf-8")
         else:
             return False, f"Skipped Submit ({compile_msg[:180]}); ready-to-paste code saved.", current_code, shot_path

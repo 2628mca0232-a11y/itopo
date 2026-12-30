@@ -13,6 +13,7 @@ from recovery import parse_live_metrics, require_email_configuration
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CHALLENGE_START = date(2026, 12, 24)
+CHALLENGE_END = date(2027, 1, 16)
 CHALLENGE_TOTAL_DAYS = 21
 TARGET_HANDLE = "amandapki0"
 FORBIDDEN_HANDLE = "rajshekharil5g"
@@ -374,7 +375,8 @@ def fresh_gfg_verify() -> dict:
                     page.goto(live_url, wait_until="domcontentloaded", timeout=60000)
                     page.wait_for_timeout(4000)
                     prob_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
-                    res["potd_state"] = "solved" if re.search(r"(?<!Un)\bSolved\b", prob_body[:800]) else "unsolved"
+                    prob_head = re.sub(r"\b\d[\d.,kKmM+]*\s*(?:problems?\s*)?solved\b|\bsolved\s+by\b", "", prob_body[:800], flags=re.I)
+                    res["potd_state"] = "solved" if re.search(r"(?<!Un)\bSolved\b", prob_head) else "unsolved"
                     print(f"[VERIFY] Problem page fallback state={res['potd_state']}", flush=True)
                 except Exception as ex:
                     print(f"[VERIFY] Problem page fallback note: {ex}", flush=True)
@@ -445,6 +447,9 @@ def format_metric_cell(before_val, live_val, unit: str, is_done: bool, already_d
 
 def main():
     now_ist = datetime.now(IST)
+    if now_ist.date() > CHALLENGE_END:
+        print(f"Past {CHALLENGE_END.isoformat()}; skipping verification and email.", flush=True)
+        return
     today_ist = now_ist.strftime("%Y-%m-%d")
     checked_ts = now_ist.strftime("%d %b %Y, %I:%M %p IST")
     solver_outcome = os.getenv("SOLVER_OUTCOME", "unknown").strip().lower()

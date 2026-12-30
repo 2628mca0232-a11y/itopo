@@ -2,12 +2,12 @@
   "target_handle": "@amandapki0",
   "streak_start": "2026-12-24",
   "end_date": "2027-01-16",
-  "challenge_day": 6,
-  "geekbits": 17,
-  "streak_days": 6,
-  "days_to_bonus_8": 2,
+  "challenge_day": 7,
+  "geekbits": 18,
+  "streak_days": 7,
+  "days_to_bonus_8": 1,
   "dec_2026_solved": 13,
   "coding_score": 56,
-  "last_solved_date": "2026-12-29",
-  "last_problem": "Minimum Subsets with Distinct"
+  "last_solved_date": "2026-12-30",
+  "last_problem": "Bridge and Torch"
 }

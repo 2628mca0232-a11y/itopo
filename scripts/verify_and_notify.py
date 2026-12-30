@@ -369,6 +369,15 @@ def fresh_gfg_verify() -> dict:
             res["live_problem"] = live_title
             res["live_problem_url"] = live_url
             res["potd_state"] = detect_potd_state(page, body, live_url)
+            if res["potd_state"] == "unknown" and live_url and live_url != POTD_URL:
+                try:
+                    page.goto(live_url, wait_until="domcontentloaded", timeout=60000)
+                    page.wait_for_timeout(4000)
+                    prob_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
+                    res["potd_state"] = "solved" if re.search(r"(?<!Un)\bSolved\b", prob_body[:800]) else "unsolved"
+                    print(f"[VERIFY] Problem page fallback state={res['potd_state']}", flush=True)
+                except Exception as ex:
+                    print(f"[VERIFY] Problem page fallback note: {ex}", flush=True)
             res["note"] = "Fresh GFG login verified"
             return res
         except Exception as e:

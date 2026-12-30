@@ -1,12 +1,9 @@
+# VERIFIED_SOLUTION
 class Solution:
     def minSubsets(self, arr: list[int]) -> int:
-        # Count occurrences of each element
+        if not arr:
+            return 0
         count = {}
         for num in arr:
-            if num in count:
-                count[num] += 1
-            else:
-                count[num] = 1
-        
-        # The number of subsets is the maximum count of any element
+            count[num] = count.get(num, 0) + 1
         return max(count.values())

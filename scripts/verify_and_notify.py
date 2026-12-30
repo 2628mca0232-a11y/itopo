@@ -252,8 +252,17 @@ def fresh_gfg_verify() -> dict:
     }
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(viewport={"width": 1366, "height": 900})
+        browser = p.chromium.launch(
+            headless=True,
+            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+        )
+        context = browser.new_context(
+            viewport={"width": 1440, "height": 900},
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            locale="en-IN",
+            timezone_id="Asia/Kolkata",
+        )
+        context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
 
         if cookies_raw:
             try:
@@ -331,7 +340,14 @@ def fresh_gfg_verify() -> dict:
                 page.wait_for_timeout(600)
 
                 clicked = False
-                for sel in ("button.signinButton", "button[type='submit']", "button:has-text('Sign In')"):
+                for sel in (
+                    "button.signinButton",
+                    "button[type='submit']:has-text('Sign In')",
+                    "button[type='submit']:has-text('Sign in')",
+                    "button[type='submit']",
+                    "[role='dialog'] button:has-text('Sign In')",
+                    "form button:has-text('Sign In')",
+                ):
                     try:
                         loc = p_frame.locator(sel).first
                         if loc.count() > 0 and loc.is_visible():
@@ -354,7 +370,8 @@ def fresh_gfg_verify() -> dict:
                 return res
 
             if not is_authenticated_session(page, handle):
-                res["note"] = "Verification sign-in did not complete"
+                cap = detect_captcha(page)
+                res["note"] = f"Verification sign-in did not complete{f' ({cap})' if cap else ''}"
                 return res
 
             res["logged_in"] = True

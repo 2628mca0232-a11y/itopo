@@ -13,6 +13,9 @@ from recovery import (
     extract_code_block,
     retry_transient,
     validate_solution_code,
+    parse_live_metrics,
+    sanitize_env_for_tests,
+    validate_test_code,
 )
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -872,7 +875,7 @@ def main():
 
                 local_ok = False
                 last_err = ""
-                test_env = {**os.environ, "PYTHONPATH": "."}
+                test_env = sanitize_env_for_tests({**os.environ, "PYTHONPATH": "."})
                 max_local_attempts = 1 if using_verified else 4
                 for attempt in range(1, max_local_attempts + 1):
                     source_error = validate_solution_code(solution_code, expected_method)

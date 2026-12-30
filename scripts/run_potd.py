@@ -186,15 +186,13 @@ def clean_title(raw_text: str, url: str) -> str:
 
 
 def parse_dashboard(body_text: str, tracker: dict):
-    m_bits = re.search(r"(\d+)\s*Geekbits", body_text, re.I)
-    if m_bits:
-        tracker["geekbits"] = int(m_bits.group(1))
-    m_streak = re.search(r"(\d+)\s*Days?", body_text, re.I)
-    if m_streak:
-        tracker["streak_days"] = int(m_streak.group(1))
-    m_bonus = re.search(r"(\d+)\s*days?\s+to\s+go\s+for\s+bonus", body_text, re.I)
-    if m_bonus:
-        tracker["days_to_bonus_8"] = int(m_bonus.group(1))
+    streak, bits, bonus = parse_live_metrics(body_text)
+    if bits is not None:
+        tracker["geekbits"] = bits
+    if streak is not None:
+        tracker["streak_days"] = streak
+    if bonus is not None:
+        tracker["days_to_bonus_8"] = bonus
 
 
 def find_visible_in_frames(page, selectors):
@@ -282,11 +280,25 @@ def detect_handle(page) -> str:
     return ""
 
 
+def is_authenticated_session(page, handle: str) -> bool:
+    if handle.lower() == FORBIDDEN_HANDLE:
+        return False
+    if handle.lower() == TARGET_HANDLE:
+        return True
+    if has_sign_in_button(page) or detect_captcha(page):
+        return False
+    try:
+        body_low = page.inner_text("body")[:3000].lower()
+    except Exception:
+        return False
+    return any(marker in body_low for marker in ("geekbits", "problem of the day", "current streak"))
+
+
 def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
     handle = detect_handle(page)
     if handle.lower() == FORBIDDEN_HANDLE:
         return False, f"Signed into wrong account (@{handle}); skipped for safety"
-    if handle.lower() == TARGET_HANDLE or not has_sign_in_button(page):
+    if is_authenticated_session(page, handle):
         return True, f"Already signed in{f' (@{handle})' if handle else ''}"
 
     if not (email and password):
@@ -422,7 +434,7 @@ def attempt_login(page, email: str, password: str) -> tuple[bool, str]:
     handle = detect_handle(page)
     if handle.lower() == FORBIDDEN_HANDLE:
         return False, f"Signed into wrong account (@{handle}); skipped for safety"
-    if handle.lower() == TARGET_HANDLE or not has_sign_in_button(page):
+    if is_authenticated_session(page, handle):
         return True, f"Signed in via GFG_EMAIL/GFG_PASSWORD{f' (@{handle})' if handle else ''}"
 
     captcha_msg = detect_captcha(page)
@@ -625,18 +637,12 @@ def compile_output_looks_clean(body: str) -> tuple[bool, str]:
 
     m_out = re.search(r"Your Output\s*[:\n]+(.*?)\n+\s*Expected Output\s*[:\n]+(.*?)(?:\n{2,}|$)", body, re.S | re.I)
     if m_out:
-        yours = " ".join(m_out.group(1).split())
-        expected = " ".join(m_out.group(2).split()) #
-        zw = re.compile("\u200b|\u200c|\u200d|\ufeff|\u2060|\xa0")
+        zw = re.compile(r"[\u200b\u200c\u200d\ufeff\u2060\xa0]")
         exp_s = re.split(r"\n\s*(?:Python|C\+\+|Java|Custom|Compile|Submit)", m_out.group(2), 1, re.I)[0]
-       #  zw = re.compile(r"[\u200b\u200c\u200d\ufeff\u2060\xa0]
-       #  exp_s = re.split(r"\n\s*(?:Python|C\+\+|Java|Custom|Compile|Submit)", m_out.group(2), 1, re.I)[0]")
-       #  zw = r"[\u200b\u200c\u200d\ufeff\u2060\xa0]
-       #  exp_s = re.split(r"\n\s*(?:Python|C\+\+|Java|Custom|Compile|Submit)", m_out.group(2), 1, re.I)[0]"
         exp_s = re.split(r"\n\s*1\s*\n\s*2\s*\n\s*3\b", exp_s, 1)[0]
-        yours = " ".join(re.sub(zw, " ", m_out.group(1)).split())
-        expected = " ".join(re.sub(zw, " ", exp_s).split())
-        if yours and expected and yours != expected:
+        yours = " ".join(zw.sub(" ", m_out.group(1)).split())
+        expected = " ".join(zw.sub(" ", exp_s).split())
+    if yours and expected and yours != expected:
             return False, f"Sample mismatch (Your Output='{yours[:60]}', Expected='{expected[:60]}')"
 
     if "compilation completed" in body.lower() or "your output" in body.lower():
@@ -644,7 +650,7 @@ def compile_output_looks_clean(body: str) -> tuple[bool, str]:
     return False, f"Compile & Run output did not appear in time ({snippet[:160]})"
 
 
-def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_text: str, starter_section: str, allow_llm_fix: bool = True) -> tuple[bool, str, str, str]:
+def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_text: str, starter_section: str, allow_llm_fix: bool = True, expected_method: str | None = None) -> tuple[bool, str, str, str]:
     shot_path = ""
     current_code = solution_code
     max_attempts = 4 if allow_llm_fix else 1
@@ -713,7 +719,12 @@ def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_te
                     f"GFG Submit Feedback:\n{fail_reason} | {sub_snippet[:220]}\n\n"
                     f"Current Solution:\n```python\n{current_code}\n```"
                 )
-                current_code = extract_code_block(ask_llm(fix_prompt))
+                candidate = extract_code_block(ask_llm(fix_prompt))
+                val_err = validate_solution_code(candidate, expected_method)
+                if val_err:
+                    print(f"[SUBMIT] Fix rejected: {val_err}", flush=True)
+                    return False, f"Fix invalid ({val_err}); ready-to-paste code saved.", current_code, shot_path
+                current_code = candidate
                 Path(f"solutions/day_{streak_day}.py").write_text(current_code + "\n", encoding="utf-8")
                 continue
             return False, f"Submit did not confirm pass: {fail_reason}; ready-to-paste code saved.", current_code, shot_path
@@ -727,7 +738,12 @@ def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_te
                 f"GFG Compile & Run Feedback:\n{compile_msg}\n\n"
                 f"Current Solution:\n```python\n{current_code}\n```"
             )
-            current_code = extract_code_block(ask_llm(fix_prompt))
+            candidate = extract_code_block(ask_llm(fix_prompt))
+                val_err = validate_solution_code(candidate, expected_method)
+                if val_err:
+                    print(f"[SUBMIT] Fix rejected: {val_err}", flush=True)
+                    return False, f"Fix invalid ({val_err}); ready-to-paste code saved.", current_code, shot_path
+                current_code = candidate
             Path(f"solutions/day_{streak_day}.py").write_text(current_code + "\n", encoding="utf-8")
         else:
             return False, f"Skipped Submit ({compile_msg[:180]}); ready-to-paste code saved.", current_code, shot_path
@@ -876,7 +892,11 @@ def main():
                 local_ok = False
                 last_err = ""
                 test_env = sanitize_env_for_tests({**os.environ, "PYTHONPATH": "."})
-                max_local_attempts = 1 if using_verified else 4
+                test_error = validate_test_code(test_code)
+                max_local_attempts = 0 if test_error else (1 if using_verified else 4)
+                if test_error:
+                    last_err = test_error
+                    print(f"[TEST] Test script rejected before execution: {last_err}", flush=True)
                 for attempt in range(1, max_local_attempts + 1):
                     source_error = validate_solution_code(solution_code, expected_method)
                     if source_error:
@@ -940,6 +960,7 @@ def main():
                                 problem_text,
                                 starter_section,
                                 allow_llm_fix=not using_verified,
+                                expected_method=expected_method,
                             )
                             if shot_path:
                                 saved_files.append(shot_path)

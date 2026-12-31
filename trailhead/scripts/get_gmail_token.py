@@ -24,7 +24,7 @@ def find_client_secret() -> Path:
 def main() -> None:
     secret_path = find_client_secret()
     print(f"Using OAuth client file: {secret_path}")
-    print("Sign in with aman.data499@gmail.com when the browser window opens...")
+    print("Sign in with your Trailhead Gmail account when the browser window opens...")
 
     flow = InstalledAppFlow.from_client_secrets_file(str(secret_path), SCOPES)
     creds = flow.run_local_server(port=0, prompt="consent", access_type="offline")

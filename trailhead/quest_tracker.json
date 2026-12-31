@@ -1,9 +1,9 @@
 {
   "start_date": "2026-12-31",
   "end_date": "2027-03-31",
-  "last_run_date": "",
+  "last_run_date": "2026-12-31",
   "last_run_mode": "assisted",
-  "last_status": "PENDING",
+  "last_status": "ERROR",
   "units_completed_today": 0,
   "total_units_completed": 0,
   "quests": {
@@ -63,5 +63,6 @@
       "hands_on_remaining": 0,
       "status": "pending"
     }
-  }
+  },
+  "last_error": "RuntimeError: Trailhead Email input field not found."
 }

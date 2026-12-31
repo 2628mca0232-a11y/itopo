@@ -115,7 +115,7 @@ def is_authenticated_session(page) -> bool:
         return False
     return any(
         marker in body_low
-        for marker in ("badges", "points", "trails", "trailmix", "in progress", "favorites", TARGET_EMAIL.lower())
+        for marker in ("badges", "points", "trails", "trailmix", "in progress", "favorites", *((TARGET_EMAIL.lower(),) if TARGET_EMAIL else ()))
     )
 
 
@@ -252,8 +252,10 @@ def _attempt_email_otp_login(page, email: str) -> None:
 
 
 def login_with_retry(page, context, email: str, max_attempts: int = 2) -> None:
-    if email.strip().lower() != TARGET_EMAIL.lower():
-        raise WrongAccountError(f"TRAILHEAD_EMAIL ({email}) does not match TARGET_EMAIL ({TARGET_EMAIL}).")
+    if not email.strip():
+        raise WrongAccountError("TRAILHEAD_EMAIL secret is not set.")
+    if TARGET_EMAIL and email.strip().lower() != TARGET_EMAIL.lower():
+        raise WrongAccountError("TRAILHEAD_EMAIL does not match configured TARGET_EMAIL.")
 
     last_err: Exception | None = None
     for attempt in range(1, max_attempts + 1):

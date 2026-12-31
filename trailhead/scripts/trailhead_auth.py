@@ -307,6 +307,25 @@ def _attempt_email_otp_login(page, email: str) -> None:
     if cap:
         raise CaptchaBlockedError(cap)
 
+    otp_input_selectors = (
+        "input[maxlength='1']",
+        "input[name*='code' i]",
+        "input[id*='code' i]",
+        "input[autocomplete='one-time-code']",
+        "input[inputmode='numeric']",
+    )
+    if _find_visible_across_frames(page, otp_input_selectors) is None:
+        if _click_first_visible(
+            page,
+            (
+                "button:has-text('Send me an email')",
+                "button:has-text('Send Code')",
+                "a:has-text('Select')",
+            ),
+            wait_ms=2500,
+        ):
+            print(f"[AUTH] Clicked Okta email authenticator step; URL={page.url}", flush=True)
+
     otp_code = fetch_trailblazer_otp(after_epoch=request_epoch, timeout_s=90, poll_s=5)
     _fill_otp_inputs(page, otp_code)
     page.wait_for_timeout(600)

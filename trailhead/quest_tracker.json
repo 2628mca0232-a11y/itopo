@@ -4,16 +4,16 @@
   "last_run_date": "2026-12-31",
   "last_run_mode": "assisted",
   "last_status": "BLOCKED",
-  "units_completed_today": 0,
-  "total_units_completed": 0,
+  "units_completed_today": 13,
+  "total_units_completed": 13,
   "quests": {
     "get-started-with-agentforce-vibes": {
       "name": "Get Started with Agentforce Vibes Quest",
-      "percent_complete": 0,
-      "completed_units": 0,
+      "percent_complete": 25,
+      "completed_units": 13,
       "total_units": 0,
       "hands_on_remaining": 0,
-      "status": "pending"
+      "status": "in_progress"
     },
     "agentblazer-champion-nov-26-jan-27": {
       "name": "Become an Agentblazer Champion",
@@ -65,5 +65,19 @@
     }
   },
   "last_error": "Visible reCAPTCHA challenge detected (https://www.google.com/recaptcha/api2/bframe?hl=en&v=hzvulbb)",
-  "processed_unit_urls": []
+  "processed_unit_urls": [
+    "https://trailhead.salesforce.com/content/learn/trails/maintain-your-salesforce-certifications",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-basics/understand-vibe-coding-and-agentforce-vibes?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-basics/navigate-the-agentforce-vibes-landscape?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-basics/use-execution-modes-and-prompting-effectively?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/einstein-for-developers/get-to-know-einstein-for-developers?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/einstein-for-developers/seamlessly-interact-with-dev-assistant-as-you-code?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/einstein-for-developers/supercharge-your-development-with-mcp-integration?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-ide-fundamentals/get-started-with-agentforce-vibes-ide?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-ide-fundamentals/set-up-agentforce-vibes-ide?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-ide-fundamentals/build-using-vibes-coding?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-ide-fundamentals/query-data-with-the-soql-builder?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-model-switching-and-monetization/learn-about-agentforce-vibes-licensing?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-model-switching-and-monetization/select-and-switch-between-ai-models?trailmix_creator_id=teamtrailhead&trailmix_slug=get-started-with-agentforce-vibes"
+  ]
 }

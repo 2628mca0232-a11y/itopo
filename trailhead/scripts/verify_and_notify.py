@@ -115,13 +115,17 @@ def compute_verdict(
     return "NO - NOT DONE", f"Only {units_today} of {min_units} minimum units completed today (target {target_units})."
 
 
-def format_units_cell(before_units: int, units_today: int, target_units: int, is_done: bool) -> tuple[str, str]:
+def format_units_cell(before_units: int, units_today: int, target_units: int, is_done: bool, min_units: int = 0) -> tuple[str, str]:
     delta = units_today - before_units
     if delta > 0:
         return f"{before_units} -> {units_today} / {target_units} (+{delta} this run)", "#166534"
-    if is_done:
+    elif is_done:
         return f"{units_today} / {target_units} (target met)", "#111827"
-    return f"{units_today} / {target_units} (below minimum)", "#991b1b"
+    elif units_today >= min_units and min_units > 0:
+        return f"{units_today} / {target_units} (min met; run unverified)", "#92400e"
+    else:
+    
+        return f"{units_today} / {target_units} (below minimum)", "#991b1b"
 
 
 def main() -> None:
@@ -173,7 +177,7 @@ def main() -> None:
     else:
         accent, badge_bg, badge_text = "#dc2626", "#fee2e2", "#991b1b"
 
-    units_text, units_color = format_units_cell(before_units, units_today, target_units, is_ok)
+    units_text, units_color = format_units_cell(before_units, units_today, target_units, is_ok, min_units=min_units)
     solved_this_run_text = f"+{run_delta} units" if run_delta > 0 else "0 units"
     solved_this_run_color = "#166534" if run_delta > 0 else "#6b7280"
     total_done_text = f"{before_total} -> {total_units}" if run_delta > 0 else f"{total_units} Units"

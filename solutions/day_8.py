@@ -1,14 +1,31 @@
+# VERIFIED_SOLUTION
 class Solution:
-    def rotation(self, n: int) -> list[int]:
-        # Initialize the result list with numbers from 1 to n
-        result = list(range(1, n + 1))
-        
-        # Perform the reverse of the given process to find the initial arrangement
-        for k in range(n, 0, -1):
-            # Calculate the position where card k should be moved to
-            pos = (k * (k + 1) // 2) % n
-            # Move the card k to the front
-            card_k = result.pop(pos)
-            result.insert(0, card_k)
-        
-        return result
+    def rotation(self, n):
+        res = [0] * n
+        bit = [i & -i for i in range(n + 1)]
+        max_pow = 1 << (n.bit_length() - 1)
+
+        cur = 0
+        for k in range(1, n + 1):
+            rem = n - k + 1
+            cur = (cur + k) % rem
+            target = cur + 1
+
+            pos = 0
+            step = max_pow
+            while step > 0:
+                nxt = pos + step
+                if nxt <= n and bit[nxt] < target:
+                    target -= bit[nxt]
+                    pos = nxt
+                step >>= 1
+            pos += 1
+
+            res[pos - 1] = k
+
+            j = pos
+            while j <= n:
+                bit[j] -= 1
+                j += j & -j
+
+        return res

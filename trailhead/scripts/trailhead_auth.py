@@ -12,7 +12,7 @@ from config import (
     TRAILHEAD_HOME_URL,
     TRAILHEAD_LOGIN_URL,
 )
-from gmail_otp import fetch_trailblazer_otp
+from gmail_otp import GmailTokenExpiredError, fetch_trailblazer_otp
 
 
 class OnboardingIncompleteError(RuntimeError):
@@ -87,8 +87,31 @@ def check_account_safety(page) -> None:
             raise WrongAccountError(f"Forbidden account marker detected: {forbidden}")
 
 
+def dismiss_personalize_modal(page) -> None:
+    for sel in (
+        "button[aria-label='Close']",
+        "button:has-text('Skip')",
+        "button:has-text('Maybe Later')",
+        "button[title='Close']",
+    ):
+        try:
+            loc = page.locator(sel).first
+            if loc.count() > 0 and loc.is_visible():
+                loc.click(timeout=3000)
+                page.wait_for_timeout(500)
+                return
+        except Exception:
+            continue
+
+
 def has_login_button(page) -> bool:
-    for sel in ("a:has-text('Log In')", "button:has-text('Log In')", "a:has-text('Sign Up')"):
+    for sel in (
+        "button:has-text('Login to Trailhead')",
+        "a:has-text('Login to Trailhead')",
+        "a:has-text('Log In')",
+        "button:has-text('Log In')",
+        "a:has-text('Sign Up')",
+    ):
         try:
             locs = page.locator(sel)
             for i in range(min(locs.count(), 4)):
@@ -115,8 +138,39 @@ def is_authenticated_session(page) -> bool:
         return False
     return any(
         marker in body_low
-        for marker in ("badges", "points", "trails", "trailmix", "in progress", "favorites", *((TARGET_EMAIL.lower(),) if TARGET_EMAIL else ()))
+        for marker in (
+            "badges",
+            "points",
+            "trails",
+            "trailmix",
+            "in progress",
+            "favorites",
+            *((TARGET_EMAIL.lower(),) if TARGET_EMAIL else ()),
+        )
     )
+
+
+def _find_visible_across_frames(page, selectors: tuple[str, ...]):
+    for target in (page, *page.frames):
+        for sel in selectors:
+            try:
+                locs = target.locator(sel)
+                for i in range(min(locs.count(), 6)):
+                    cand = locs.nth(i)
+                    if cand.is_visible():
+                        return cand
+            except Exception:
+                continue
+    return None
+
+
+def _click_first_visible(page, selectors: tuple[str, ...], *, wait_ms: int = 2500) -> bool:
+    loc = _find_visible_across_frames(page, selectors)
+    if loc is not None:
+        loc.click(timeout=10000)
+        page.wait_for_timeout(wait_ms)
+        return True
+    return False
 
 
 def _fill_otp_inputs(page, code: str) -> None:
@@ -128,26 +182,27 @@ def _fill_otp_inputs(page, code: str) -> None:
         "input[type='tel']",
         "input[type='text']",
     )
-    boxes = page.locator("input[maxlength='1']")
-    if boxes.count() >= 6:
-        for idx, digit in enumerate(code[:6]):
-            boxes.nth(idx).fill(digit, timeout=5000)
-        return
-
-    for sel in single_selectors:
-        locs = page.locator(sel)
-        for i in range(min(locs.count(), 6)):
-            loc = locs.nth(i)
-            if loc.is_visible():
-                loc.click(timeout=5000)
-                loc.fill(code, timeout=8000)
+    for target in (page, *page.frames):
+        try:
+            boxes = target.locator("input[maxlength='1']")
+            if boxes.count() >= 6:
+                for idx, digit in enumerate(code[:6]):
+                    boxes.nth(idx).fill(digit, timeout=5000)
                 return
+        except Exception:
+            continue
+
+    loc = _find_visible_across_frames(page, single_selectors)
+    if loc is not None:
+        loc.click(timeout=5000)
+        loc.fill(code, timeout=8000)
+        return
     raise RuntimeError("Could not locate 6-digit OTP input field on Trailhead login page.")
 
 
 def _attempt_email_otp_login(page, email: str) -> None:
     page.goto(TRAILHEAD_LOGIN_URL, wait_until="domcontentloaded", timeout=60000)
-    page.wait_for_timeout(3500)
+    page.wait_for_timeout(4000)
     check_onboarding_wall(page)
 
     cap = detect_captcha(page)
@@ -155,65 +210,82 @@ def _attempt_email_otp_login(page, email: str) -> None:
         raise CaptchaBlockedError(cap)
 
     if is_authenticated_session(page):
+        dismiss_personalize_modal(page)
         return
 
-    for sel in (
+    if _click_first_visible(
+        page,
+        (
+            "button:has-text('Login to Trailhead')",
+            "a:has-text('Login to Trailhead')",
+            "button:has-text('Log In')",
+            "a:has-text('Log In')",
+        ),
+        wait_ms=4500,
+    ):
+        print(f"[AUTH] Clicked Trailhead login entry button; URL={page.url}", flush=True)
+
+    check_onboarding_wall(page)
+    cap = detect_captcha(page)
+    if cap:
+        raise CaptchaBlockedError(cap)
+
+    email_btn_selectors = (
         "button:has-text('Email')",
         "a:has-text('Email')",
         "button:has-text('Continue with Email')",
         "button:has-text('Log in with Email')",
-    ):
-        loc = page.locator(sel).first
-        if loc.count() > 0 and loc.is_visible():
-            loc.click(timeout=8000)
-            page.wait_for_timeout(2500)
+    )
+    email_input_selectors = (
+        "input[type='email']",
+        "input[name*='email' i]",
+        "input[id*='email' i]",
+        "input[placeholder*='email' i]",
+        "input[autocomplete='email']",
+        "input[aria-label*='email' i]",
+        "input[type='text']",
+    )
+
+    email_loc = None
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        email_loc = _find_visible_across_frames(page, email_input_selectors)
+        if email_loc is not None:
             break
+        if _click_first_visible(page, email_btn_selectors, wait_ms=2500):
+            print(f"[AUTH] Clicked Email login option; URL={page.url}", flush=True)
+            email_loc = _find_visible_across_frames(page, email_input_selectors)
+            if email_loc is not None:
+                break
+        page.wait_for_timeout(1000)
 
     cap = detect_captcha(page)
     if cap:
         raise CaptchaBlockedError(cap)
 
-    email_loc = None
-    for sel in (
-        "input[type='email']",
-        "input[name*='email' i]",
-        "input[placeholder*='email' i]",
-        "input[autocomplete='email']",
-        "input[type='text']",
-    ):
-        locs = page.locator(sel)
-        for i in range(min(locs.count(), 6)):
-            cand = locs.nth(i)
-            if cand.is_visible():
-                email_loc = cand
-                break
-        if email_loc:
-            break
-
-    if not email_loc:
-        raise RuntimeError("Trailhead Email input field not found.")
+    if email_loc is None:
+        print(f"[AUTH] Debug URL when email field missing: {page.url}", flush=True)
+        raise RuntimeError(f"Trailhead Email input field not found (URL: {page.url}).")
 
     email_loc.click(timeout=5000)
     email_loc.fill(email, timeout=8000)
     page.wait_for_timeout(500)
 
     request_epoch = int(time.time())
-    clicked = False
-    for sel in (
-        "button:has-text('Continue')",
-        "button:has-text('Send Code')",
-        "button:has-text('Next')",
-        "button[type='submit']",
-    ):
-        loc = page.locator(sel).first
-        if loc.count() > 0 and loc.is_visible():
-            loc.click(timeout=8000)
-            clicked = True
-            break
+    clicked = _click_first_visible(
+        page,
+        (
+            "button:has-text('Continue')",
+            "button:has-text('Send Code')",
+            "button:has-text('Next')",
+            "button[type='submit']",
+        ),
+        wait_ms=3000,
+    )
     if not clicked:
         email_loc.press("Enter")
+        page.wait_for_timeout(3000)
 
-    page.wait_for_timeout(3000)
     cap = detect_captcha(page)
     if cap:
         raise CaptchaBlockedError(cap)
@@ -222,33 +294,33 @@ def _attempt_email_otp_login(page, email: str) -> None:
     _fill_otp_inputs(page, otp_code)
     page.wait_for_timeout(600)
 
-    submitted = False
-    for sel in (
-        "button:has-text('Verify')",
-        "button:has-text('Continue')",
-        "button:has-text('Log In')",
-        "button[type='submit']",
-    ):
-        loc = page.locator(sel).first
-        if loc.count() > 0 and loc.is_visible():
-            loc.click(timeout=8000)
-            submitted = True
-            break
+    submitted = _click_first_visible(
+        page,
+        (
+            "button:has-text('Verify')",
+            "button:has-text('Continue')",
+            "button:has-text('Log In')",
+            "button[type='submit']",
+        ),
+        wait_ms=7000,
+    )
     if not submitted:
         page.keyboard.press("Enter")
+        page.wait_for_timeout(7000)
 
-    page.wait_for_timeout(7000)
+    dismiss_personalize_modal(page)
     check_onboarding_wall(page)
     if not is_authenticated_session(page):
         page.goto(TRAILHEAD_HOME_URL, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(4000)
+        dismiss_personalize_modal(page)
         check_onboarding_wall(page)
 
     if not is_authenticated_session(page):
         cap = detect_captcha(page)
         if cap:
             raise CaptchaBlockedError(cap)
-        raise RuntimeError("Trailhead OTP sign-in did not produce an authenticated session.")
+        raise RuntimeError(f"Trailhead OTP sign-in did not produce an authenticated session (URL: {page.url}).")
 
 
 def login_with_retry(page, context, email: str, max_attempts: int = 2) -> None:
@@ -264,7 +336,7 @@ def login_with_retry(page, context, email: str, max_attempts: int = 2) -> None:
             context.storage_state(path=str(SESSION_STATE_PATH))
             print(f"[AUTH] Authenticated and saved session state to {SESSION_STATE_PATH}", flush=True)
             return
-        except (CaptchaBlockedError, OnboardingIncompleteError, WrongAccountError):
+        except (CaptchaBlockedError, OnboardingIncompleteError, WrongAccountError, GmailTokenExpiredError):
             raise
         except Exception as exc:
             last_err = exc
@@ -284,10 +356,11 @@ def open_authenticated_session(playwright, email: str, *, prefer_saved_session: 
         try:
             page.goto(TRAILHEAD_HOME_URL, wait_until="domcontentloaded", timeout=60000)
             page.wait_for_timeout(3500)
+            dismiss_personalize_modal(page)
             if is_authenticated_session(page):
                 print("[AUTH] Reused saved session state without requesting a new OTP.", flush=True)
                 return browser, context, page
-        except (OnboardingIncompleteError, WrongAccountError):
+        except (OnboardingIncompleteError, WrongAccountError, GmailTokenExpiredError):
             browser.close()
             raise
         except Exception as exc:

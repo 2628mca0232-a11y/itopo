@@ -184,7 +184,7 @@ def main() -> None:
         quest_rows_html += (
             f'<tr><td style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#374151;">'
             f'{e(q.name)} <span style="font-size:11px;font-weight:600;color:{tier_color};">({e(q.priority_tier)})</span></td>'
-            f'<td style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;font-weight:600;text-align:right;color:#111827;">'
+            f'<td style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;font-weight:600;text-align:right;color:#111827;white-space:nowrap;">'
             f'{q_pct}% &middot; {q_done} units</td></tr>'
         )
 

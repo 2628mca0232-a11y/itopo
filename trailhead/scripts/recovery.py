@@ -96,7 +96,7 @@ def check_llm_status() -> str:
         return f"Ollama unavailable ({exc})"
 
 
-def ask_llm(prompt: str, *, timeout: int = 360) -> str:
+def ask_llm(prompt: str, *, timeout: int = 360, temperature: float = 0.15, num_ctx: int = 4096, num_predict: int = 220) -> str:
     """Call external OpenAI-compatible endpoint or built-in Ollama via stdlib urllib."""
     base_url = os.getenv("LLM_BASE_URL", "").strip().rstrip("/")
     api_key = os.getenv("LLM_API_KEY", "").strip()
@@ -108,7 +108,7 @@ def ask_llm(prompt: str, *, timeout: int = 360) -> str:
             {
                 "model": model,
                 "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.15,
+                "temperature": temperature,
             }
         ).encode("utf-8")
         headers = {
@@ -128,7 +128,7 @@ def ask_llm(prompt: str, *, timeout: int = 360) -> str:
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
-        "options": {"num_ctx": 8192, "temperature": 0.15, "num_predict": 220},
+        "options": {"num_ctx": num_ctx, "temperature": temperature, "num_predict": num_predict},
     }
     if "qwen3" in model.lower():
         body["think"] = False

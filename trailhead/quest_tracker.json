@@ -1,0 +1,68 @@
+{
+  "target_email": "aman.data499@gmail.com",
+  "start_date": "2026-12-31",
+  "end_date": "2027-03-31",
+  "last_run_date": "",
+  "last_run_mode": "assisted",
+  "last_status": "PENDING",
+  "units_completed_today": 0,
+  "total_units_completed": 0,
+  "quests": {
+    "get-started-with-agentforce-vibes": {
+      "name": "Get Started with Agentforce Vibes Quest",
+      "percent_complete": 0,
+      "completed_units": 0,
+      "total_units": 0,
+      "hands_on_remaining": 0,
+      "status": "pending"
+    },
+    "agentblazer-champion-nov-26-jan-27": {
+      "name": "Become an Agentblazer Champion",
+      "percent_complete": 0,
+      "completed_units": 0,
+      "total_units": 0,
+      "hands_on_remaining": 0,
+      "status": "pending"
+    },
+    "agentblazer-legend-nov-26-jan-27": {
+      "name": "Become an Agentblazer Legend",
+      "percent_complete": 0,
+      "completed_units": 0,
+      "total_units": 0,
+      "hands_on_remaining": 0,
+      "status": "pending"
+    },
+    "get-started-as-a-datablazer": {
+      "name": "Get Started as a Datablzer Quest",
+      "percent_complete": 0,
+      "completed_units": 0,
+      "total_units": 0,
+      "hands_on_remaining": 0,
+      "status": "pending"
+    },
+    "ai-foundations-certifications": {
+      "name": "AI Foundations Certifications Quest",
+      "percent_complete": 0,
+      "completed_units": 0,
+      "total_units": 0,
+      "hands_on_remaining": 0,
+      "status": "pending"
+    },
+    "super-quest-agentforce-service-agents": {
+      "name": "Super Quest: Agentforce Service Agents",
+      "percent_complete": 0,
+      "completed_units": 0,
+      "total_units": 0,
+      "hands_on_remaining": 0,
+      "status": "pending"
+    },
+    "join-the-trailblazer-community-on-slack": {
+      "name": "Join the Trailblazer Community",
+      "percent_complete": 0,
+      "completed_units": 0,
+      "total_units": 0,
+      "hands_on_remaining": 0,
+      "status": "pending"
+    }
+  }
+}

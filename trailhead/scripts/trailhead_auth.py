@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -29,15 +30,11 @@ class CaptchaBlockedError(RuntimeError):
 
 def launch_stealth_context(playwright, *, storage_state: Path | None = None):
     browser = playwright.chromium.launch(
-        headless=True,
+        headless=not bool(os.getenv("DISPLAY")),
         args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
     )
     ctx_kwargs: dict = {
         "viewport": {"width": 1440, "height": 900},
-        "user_agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        ),
         "locale": "en-IN",
         "timezone_id": "Asia/Kolkata",
     }

@@ -18,14 +18,14 @@ Zero-cost GitHub Actions + Playwright + Built-in Ollama (`qwen2.5:3b`) + Gmail A
    pip install -r requirements.txt
    python scripts/get_gmail_token.py
    ```
-3. Sign in with **`aman.data499@gmail.com`** and grant `gmail.readonly`. This writes a local gitignored `token.json`.
+3. Sign in with your Trailhead Gmail account and grant `gmail.readonly`. This writes a local gitignored `token.json`.
 
 ### 2. Configure GitHub Repository Secrets
 Open **Settings -> Secrets and variables -> Actions** and add:
 
 | Secret | Required | Value |
 | :--- | :--- | :--- |
-| `TRAILHEAD_EMAIL` | Recommended (defaults to `aman.data499@gmail.com`) | `aman.data499@gmail.com` |
+| `TRAILHEAD_EMAIL` | Yes | Your Trailhead login email |
 | `GMAIL_TOKEN_JSON` | Yes | Entire contents of `token.json` |
 | `RESEND_API_KEY` | Already set in `itopo` | Resend API key for status/alert emails |
 | `RESEND_TO_EMAIL` | Already set in `itopo` | Recipient email for alerts |

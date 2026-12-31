@@ -3,7 +3,7 @@
   "end_date": "2027-03-31",
   "last_run_date": "2026-12-31",
   "last_run_mode": "auto_quiz",
-  "last_status": "COMPLETED",
+  "last_status": "BLOCKED",
   "units_completed_today": 60,
   "total_units_completed": 60,
   "quests": {

@@ -286,7 +286,7 @@ def main() -> None:
                         verdict_note = f"Accepted on attempt {attempt} via Playwright + Ollama."
                         page.screenshot(path=str(shot_path), full_page=False)
                         break
-                    if any(err_m in sub_body for err_m in ("Wrong Answer", "Runtime Error", "Compilation Error", "Compile Error", "Time Limit Exceeded")):
+                    if any(err_m in sub_body for err_m in ("Wrong Answer", "Runtime Error", "Compilation Error", "Compile Error", "Time Limit Exceeded", "Your code stopped unexpectedly", "Execution ended with a runtime error")):
                         failed_early = True
                         print(f"[TUF] Attempt {attempt} Submit failed: {sub_body[-300:]!r}")
                         break

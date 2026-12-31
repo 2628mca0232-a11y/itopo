@@ -642,7 +642,7 @@ def compile_output_looks_clean(body: str) -> tuple[bool, str]:
         exp_s = re.split(r"\n\s*1\s*\n\s*2\s*\n\s*3\b", exp_s, 1)[0]
         yours = " ".join(zw.sub(" ", m_out.group(1)).split())
         expected = " ".join(zw.sub(" ", exp_s).split())
-    if yours and expected and yours != expected:
+        if yours and expected and yours != expected:
             return False, f"Sample mismatch (Your Output='{yours[:60]}', Expected='{expected[:60]}')"
 
     if "compilation completed" in body.lower() or "your output" in body.lower():
@@ -650,13 +650,27 @@ def compile_output_looks_clean(body: str) -> tuple[bool, str]:
     return False, f"Compile & Run output did not appear in time ({snippet[:160]})"
 
 
+def sanitize_for_gfg(code: str) -> str:
+    code = re.sub(r'\n+if\s+__name__\s*==\s*[\'"]__main__[\'"]\s*:.*', '', code, flags=re.S)
+    code = re.sub(r'\s*->\s*[^:\n]+(?=\s*:)', '', code)
+    code = re.sub(r':\s*(?:list|dict|set|tuple)\[[^\]]*\]', '', code)
+    return code.rstrip()
+
+
 def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_text: str, starter_section: str, allow_llm_fix: bool = True, expected_method: str | None = None) -> tuple[bool, str, str, str]:
     shot_path = ""
     current_code = solution_code
     max_attempts = 4 if allow_llm_fix else 1
-
+    waf_403_urls = []
+    def _on_response(resp):
+        try:
+            if resp.status == 403 and ("compile-sub-id" in resp.url or "submit" in resp.url):
+                waf_403_urls.append(resp.url)
+        except Exception:
+            pass
+    page.on("response", _on_response)
     for c_attempt in range(1, max_attempts + 1):
-        set_editor_code(page, current_code)
+        set_editor_code(page, sanitize_for_gfg(current_code))
         page.wait_for_timeout(1200)
         compile_btn = page.locator("button:has-text('Compile & Run')").first
         compile_btn.scroll_into_view_if_needed()
@@ -677,7 +691,8 @@ def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_te
         )
         compile_ok, compile_msg = compile_output_looks_clean(compile_body)
         print(f"[COMPILE] Attempt {c_attempt}: ok={compile_ok} | {compile_msg}", flush=True)
-
+        if waf_403_urls:
+            break
         if compile_ok:
             vis_exact = page.locator("button:text-is('Submit'):visible")
             vis_any = page.locator("button:has-text('Submit'):visible")
@@ -747,6 +762,8 @@ def run_compile_and_submit(page, solution_code: str, streak_day: int, problem_te
             Path(f"solutions/day_{streak_day}.py").write_text(current_code + "\n", encoding="utf-8")
         else:
             return False, f"Skipped Submit ({compile_msg[:180]}); ready-to-paste code saved.", current_code, shot_path
+    if waf_403_urls:
+        return False, f"CloudFront WAF HTTP 403 blocked compile/submit ({waf_403_urls[0][:120]}); ready-to-paste code saved.", current_code, shot_path
 
     return False, "Skipped Submit; ready-to-paste code saved.", current_code, shot_path
 
@@ -1030,7 +1047,8 @@ def main():
         f"{code_section}"
     )
     write_summary(summary)
-
+    if not (submitted or already_solved):
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

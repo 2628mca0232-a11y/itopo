@@ -67,4 +67,4 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           cp quest_tracker.json /tmp/before_tracker.json 2>/dev/null || echo '{}' > /tmp/before_tracker.json
-          python -u scripts/verify_and_notify.py
+          xvfb-run -a --server-args="-screen 0 1440x900x24" python -u scripts/verify_and_notify.py

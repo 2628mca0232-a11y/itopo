@@ -4,23 +4,23 @@
   "last_run_date": "2026-12-31",
   "last_run_mode": "auto_quiz",
   "last_status": "COMPLETED",
-  "units_completed_today": 36,
-  "total_units_completed": 36,
+  "units_completed_today": 40,
+  "total_units_completed": 40,
   "quests": {
     "get-started-with-agentforce-vibes": {
       "name": "Get Started with Agentforce Vibes Quest",
       "percent_complete": 25,
       "completed_units": 36,
       "total_units": 0,
-      "hands_on_remaining": 17,
+      "hands_on_remaining": 0,
       "status": "in_progress"
     },
     "agentblazer-champion-nov-26-jan-27": {
       "name": "Become an Agentblazer Champion",
       "percent_complete": 25,
-      "completed_units": 0,
+      "completed_units": 4,
       "total_units": 0,
-      "hands_on_remaining": 0,
+      "hands_on_remaining": 2,
       "status": "in_progress"
     },
     "agentblazer-legend-nov-26-jan-27": {
@@ -118,7 +118,13 @@
     "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-for-react-app-development/decide-when-to-build-react-apps-with-agentforce-vibes",
     "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-for-react-app-development/prompt-and-co-create-your-react-app",
     "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-for-react-app-development/build-the-app-data-layer-and-iterate-with-live-preview",
-    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-for-react-app-development/deploy-test-and-access-your-react-app"
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-for-react-app-development/deploy-test-and-access-your-react-app",
+    "https://trailhead.salesforce.com/content/learn/modules/trailhead-in-your-language/learn-about-language-support-on-trailhead",
+    "https://trailhead.salesforce.com/content/learn/modules/trailhead-in-your-language/use-translation-resources-in-your-learning-journey",
+    "https://trailhead.salesforce.com/content/learn/modules/becoming-an-agentblazer-quick-look/embark-on-your-agentblazer-journey",
+    "https://trailhead.salesforce.com/content/learn/modules/artificial-intelligence-fundamentals/get-started-with-artificial-intelligence",
+    "https://trailhead.salesforce.com/content/learn/modules/generative-ai-basics/explore-the-capabilities-of-generative-ai",
+    "https://trailhead.salesforce.com/content/learn/modules/generative-ai-basics/understand-the-technology-ecosystem-of-generative-ai"
   ],
   "questions_solved_today": 0
 }

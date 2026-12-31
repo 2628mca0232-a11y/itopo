@@ -36,7 +36,7 @@ class PacingTests(unittest.TestCase):
         now_utc = datetime(2026, 12, 31, 12, 0, 0, tzinfo=UTC)
         tracker = {
             "last_run_date": "2026-12-31",
-            "units_completed_today": 50,
+            "units_completed_today":  65,
             "quests": {},
         }
         self.assertFalse(should_skip_precheck(tracker, date(2026, 12, 31), now_utc))

@@ -128,7 +128,7 @@ def ask_llm(prompt: str, *, timeout: int = 360) -> str:
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
-        "options": {"num_ctx": 8192, "temperature": 0.15},
+        "options": {"num_ctx": 8192, "temperature": 0.15, "num_predict": 220},
     }
     if "qwen3" in model.lower():
         body["think"] = False

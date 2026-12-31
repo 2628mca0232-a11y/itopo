@@ -54,8 +54,10 @@ def extract_runner_diagnostics(log_path: Path = RUNNER_LOG_PATH) -> str:
 
 def verify_session_live(email: str) -> tuple[str, str]:
     """Verify authenticated Trailhead session, reusing /tmp/trailhead_session.json when present."""
-    if not SESSION_STATE_PATH.exists() and not os.getenv("GMAIL_TOKEN_JSON", "").strip():
-        return "GMAIL TOKEN EXPIRED", "GMAIL_TOKEN_JSON secret is not set."
+    if not SESSION_STATE_PATH.exists() and not (
+        os.getenv("GMAIL_APP_PASSWORD", "").strip() or os.getenv("GMAIL_TOKEN_JSON", "").strip()
+    ):
+        return "GMAIL TOKEN EXPIRED", "Neither GMAIL_APP_PASSWORD nor GMAIL_TOKEN_JSON secret is set."
     with sync_playwright() as p:
         browser = None
         try:

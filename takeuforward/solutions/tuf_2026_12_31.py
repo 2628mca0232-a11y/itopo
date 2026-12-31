@@ -1,16 +1,14 @@
 class Solution:
     def numSubarraysWithSum(self, nums, goal):
-        count = 0
-        prefix_sum = 0
-        prefix_sum_count = {0: 1}
+        def atMost(k):
+            count = 0
+            left = 0
+            for right in range(len(nums)):
+                k -= nums[right]
+                while k < 0:
+                    k += nums[left]
+                    left += 1
+                count += right - left + 1
+            return count
         
-        for num in nums:
-            prefix_sum += num
-            if prefix_sum - goal in prefix_sum_count:
-                count += prefix_sum_count[prefix_sum - goal]
-            if prefix_sum in prefix_sum_count:
-                prefix_sum_count[prefix_sum] += 1
-            else:
-                prefix_sum_count[prefix_sum] = 1
-        
-        return count
+        return atMost(goal) - atMost(goal - 1)

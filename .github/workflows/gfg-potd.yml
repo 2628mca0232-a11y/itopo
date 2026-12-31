@@ -2,9 +2,10 @@ name: Daily GFG POTD Automation
 
 on:
   schedule:
-    - cron: '17 3 * * *' # 8:47 AM IST (off-peak primary)
-    - cron: '13 4 * * *' # 9:43 AM IST (automatic backup)
-    - cron: '30 9 * * *' # 3:00 PM IST (retry if still unsolved)
+    - cron: '07 3 * * *' # 8:37 AM IST, staggered from Trailhead
+    - cron: '13 4 * * *' # 9:43 AM IST, morning backup
+    - cron: '30 9 * * *' # 3:00 PM IST, afternoon retry
+    - cron: '15 14 * * *' # 7:45 PM IST, evening safety net
   workflow_dispatch:
 
 permissions:
@@ -30,6 +31,7 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
+          cache: 'pip'
 
       - name: Check whether today's problem is already solved
         id: precheck
@@ -108,8 +110,10 @@ jobs:
           git add streak_tracker.json solutions/*.py tests/*.py posts/ screenshots/
           if ! git diff --staged --quiet; then
             git commit -m "Update GFG POTD streak tracker"
-            git pull --rebase --autostash
-            git push
+            for i in 1 2 3; do
+              git pull --rebase --autostash && git push && break
+              sleep 5
+            done
           else
             echo "No generated files changed."
           fi

@@ -114,7 +114,7 @@ jobs:
           TARGET_UNITS: ${{ inputs.target_units || '40' }}
         run: |
           set -o pipefail
-          python -u scripts/run_quests.py 2>&1 | tee /tmp/runner.log
+          xvfb-run -a --server-args="-screen 0 1440x900x24" python -u scripts/run_quests.py 2>&1 | tee /tmp/runner.log
 
       - name: Upload Debug Screenshots on Failure
         if: failure() && steps.precheck.outputs.already_done != 'true'
@@ -150,4 +150,4 @@ jobs:
           RUN_MODE: 'DAILY BATCH'
           NOTIFY_ONLY_IF_NOT_DONE: 'false'
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python -u scripts/verify_and_notify.py
+        run: xvfb-run -a --server-args="-screen 0 1440x900x24" python -u scripts/verify_and_notify.py

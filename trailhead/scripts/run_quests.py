@@ -253,11 +253,11 @@ def main() -> None:
     todo_entries: list[str] = []
     status_label = "COMPLETED"
 
-    if not os.getenv("GMAIL_TOKEN_JSON", "").strip():
+    if not (os.getenv("GMAIL_APP_PASSWORD", "").strip() or os.getenv("GMAIL_TOKEN_JSON", "").strip()):
         tracker["last_status"] = "GMAIL_TOKEN_EXPIRED"
-        tracker["last_error"] = "GMAIL_TOKEN_JSON secret is not set."
+        tracker["last_error"] = "Neither GMAIL_APP_PASSWORD nor GMAIL_TOKEN_JSON secret is set."
         save_tracker(tracker)
-        print("[ERROR] GMAIL_TOKEN_EXPIRED: GMAIL_TOKEN_JSON secret is not set.")
+        print("[ERROR] GMAIL_TOKEN_EXPIRED: Neither GMAIL_APP_PASSWORD nor GMAIL_TOKEN_JSON secret is set.")
         sys.exit(3)
 
     with sync_playwright() as p:

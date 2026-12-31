@@ -74,6 +74,31 @@ function queryAllDeep(selector, root = document) {
     visit(root);
     return out;
 }
+
+function getDeepText(root = document.body) {
+    if (!root) return '';
+    let parts = [];
+    const walk = (node) => {
+        if (!node) return;
+        if (node.nodeType === 3) {
+            const t = (node.nodeValue || '').trim();
+            if (t) parts.push(t);
+            return;
+        }
+        if (node.nodeType === 1) {
+            const tag = node.tagName;
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') return;
+            if (node.shadowRoot) {
+                for (const c of node.shadowRoot.childNodes) walk(c);
+            }
+        }
+        if (node.childNodes) {
+            for (const c of node.childNodes) walk(c);
+        }
+    };
+    walk(root);
+    return parts.join(' ');
+}
 """
 
 
@@ -247,10 +272,23 @@ def select_and_submit_quiz(page, indices: list[int]) -> tuple[bool, str]:
                     const labels = Array.from(blocks[i].querySelectorAll('label'));
                     const radios = Array.from(blocks[i].querySelectorAll('input[type="radio"]'));
                     if (optIdx >= 0 && optIdx < labels.length) {{
-                        labels[optIdx].click();
+                        const target = labels[optIdx];
+                        target.scrollIntoView({{ block: 'center' }});
+                        target.click();
+                        const radio = target.querySelector('input[type="radio"]') || radios[optIdx];
+                        if (radio) {{
+                            radio.checked = true;
+                            radio.dispatchEvent(new Event('input', {{ bubbles: true, composed: true }}));
+                            radio.dispatchEvent(new Event('change', {{ bubbles: true, composed: true }}));
+                        }}
                         clicked++;
                     }} else if (optIdx >= 0 && optIdx < radios.length) {{
-                        radios[optIdx].click();
+                        const radio = radios[optIdx];
+                        radio.scrollIntoView({{ block: 'center' }});
+                        radio.checked = true;
+                        radio.click();
+                        radio.dispatchEvent(new Event('input', {{ bubbles: true, composed: true }}));
+                        radio.dispatchEvent(new Event('change', {{ bubbles: true, composed: true }}));
                         clicked++;
                     }}
                 }}
@@ -266,7 +304,12 @@ def select_and_submit_quiz(page, indices: list[int]) -> tuple[bool, str]:
                 for (let i = 0; i < indices.length && i < groups.length; i++) {{
                     const optIdx = Number(indices[i]);
                     if (optIdx >= 0 && optIdx < groups[i].length) {{
-                        groups[i][optIdx].click();
+                        const radio = groups[i][optIdx];
+                        radio.scrollIntoView({{ block: 'center' }});
+                        radio.checked = true;
+                        radio.click();
+                        radio.dispatchEvent(new Event('input', {{ bubbles: true, composed: true }}));
+                        radio.dispatchEvent(new Event('change', {{ bubbles: true, composed: true }}));
                         clicked++;
                     }}
                 }}
@@ -280,27 +323,50 @@ def select_and_submit_quiz(page, indices: list[int]) -> tuple[bool, str]:
 
     page.wait_for_timeout(random.randint(700, 1300))
 
-    clicked_submit = page.evaluate(
+    submit_info = page.evaluate(
         f"""() => {{
             {SHADOW_QUERY_HELPER}
-            const btns = queryAllDeep("button, input[type='submit']");
-            for (const b of btns) {{
-                const txt = (b.innerText || b.value || '').trim().toLowerCase();
-                if (txt.includes('check the quiz') || txt.includes('quiz to earn') || txt === 'submit' || txt.includes('check quiz')) {{
-                    b.scrollIntoView({{ block: 'center' }});
-                    b.click();
-                    return txt;
+            const candidates = queryAllDeep("button, input[type='submit'], tds-button, lwc-button, lightning-button, [role='button'], [data-test*='quiz'], [data-test*='submit'], [data-test*='check']");
+            const seenTexts = [];
+            for (const b of candidates) {{
+                const host = b.getRootNode && b.getRootNode().host;
+                const rawParts = [
+                    b.innerText, b.textContent, b.value,
+                    b.getAttribute && b.getAttribute('aria-label'),
+                    b.getAttribute && b.getAttribute('title'),
+                    b.getAttribute && b.getAttribute('label'),
+                    b.getAttribute && b.getAttribute('data-test'),
+                    host && host.innerText, host && host.textContent,
+                ].filter(Boolean);
+                const txt = rawParts.join(' ').replace(/\\s+/g, ' ').trim().toLowerCase();
+                if (txt && seenTexts.length < 20 && !seenTexts.includes(txt.slice(0, 60))) {{
+                    seenTexts.push(txt.slice(0, 60));
+                }}
+                const isSubmit = (
+                    txt.includes('check the quiz') || txt.includes('quiz to earn') ||
+                    txt.includes('check quiz') || txt.includes('check challenge') ||
+                    txt.includes('verify step') || txt === 'submit' ||
+                    (txt.includes('earn') && txt.includes('point'))
+                );
+                if (isSubmit) {{
+                    const target = (b.shadowRoot && b.shadowRoot.querySelector('button')) || b;
+                    target.scrollIntoView({{ block: 'center' }});
+                    target.click();
+                    return {{ clicked: txt.slice(0, 80), debug: seenTexts }};
                 }}
             }}
-            return '';
+            return {{ clicked: '', debug: seenTexts }};
         }}"""
     )
+    clicked_submit = (submit_info or {}).get("clicked", "")
     if not clicked_submit:
-        return False, "submit button not found"
+        debug_btns = (submit_info or {}).get("debug", [])
+        return False, f"submit button not found (visible buttons: {debug_btns[:10]})"
 
-    page.wait_for_timeout(random.randint(3500, 5000))
-    body = page.inner_text("body").lower()
-    if any(ok in body for ok in ("+100 points", "+50 points", "+25 points", "quiz passed", "woohoo", "you've completed", "completed this unit", "tackle the next unit")):
+    page.wait_for_timeout(random.randint(3000, 4500))
+    deep_body = page.evaluate(f"() => {{ {SHADOW_QUERY_HELPER} return getDeepText(document.body).toLowerCase(); }}") or ""
+    body = (page.inner_text("body") + " " + deep_body).lower()
+    if any(ok in body for ok in ("+100 points", "+50 points", "+25 points", "quiz passed", "woohoo", "congratulations", "you've completed", "completed this unit", "tackle the next unit", "points earned")):
         return True, f"passed via '{clicked_submit}'"
     return False, f"submitted '{clicked_submit}' but not marked passed yet"
 
@@ -326,10 +392,10 @@ def attempt_auto_quiz(page, unit_title: str, unit_body: str) -> bool:
             "Answer these Salesforce Trailhead multiple-choice questions strictly using the unit text below. "
             "Return ONLY a JSON array of 0-based integer option indices (one integer per question, e.g. [1, 0, 2]).\n"
             f"{prev_note}\n"
-            f"Unit: {unit_title}\nText:\n{unit_body[:4500]}\n\n"
+            f"Unit: {unit_title}\nText:\n{unit_body[:2800]}\n\n"
             f"Questions:\n{json.dumps(questions, ensure_ascii=False)}"
         )
-        raw = ask_llm(llm_prompt)
+        raw = ask_llm(llm_prompt, temperature=0.15 if attempt == 1 else 0.45, num_ctx=2048, num_predict=64)
         match = re.search(r"\[[\d,\s]+\]", raw)
         if not match:
             print(f"[QUIZ] Attempt {attempt}: could not parse LLM JSON from: {raw[:120]}", flush=True)
@@ -339,6 +405,8 @@ def attempt_auto_quiz(page, unit_title: str, unit_body: str) -> bool:
         print(f"[QUIZ] Attempt {attempt}: answers={indices} -> {detail}", flush=True)
         if ok:
             return True
+        if "submit button not found" in detail:
+            return False
         prev_note = f"Previous answer array {indices} was incorrect; re-check each option carefully against the unit text."
 
     return False

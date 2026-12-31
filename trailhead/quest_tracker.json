@@ -3,7 +3,7 @@
   "end_date": "2027-03-31",
   "last_run_date": "2026-12-31",
   "last_run_mode": "assisted",
-  "last_status": "BLOCKED",
+  "last_status": "GMAIL_TOKEN_EXPIRED",
   "units_completed_today": 0,
   "total_units_completed": 0,
   "quests": {
@@ -64,5 +64,5 @@
       "status": "pending"
     }
   },
-  "last_error": "CAPTCHA iframe detected (https://www.google.com/recaptcha/api2/anchor?ar=1&k=6ldtxh8o)"
+  "last_error": "GMAIL_TOKEN_JSON secret is not set."
 }

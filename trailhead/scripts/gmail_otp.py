@@ -1,13 +1,16 @@
-"""Runtime Gmail API reader for Salesforce / Trailhead 6-digit single-use OTP codes."""
+"""Runtime Gmail API / IMAP reader for Salesforce / Trailhead 6-digit single-use OTP codes."""
 
 from __future__ import annotations
 
 import base64
+import email as email_lib
 import html
+import imaplib
 import json
 import os
 import re
 import time
+from email.utils import parsedate_to_datetime
 from typing import Callable
 
 GMAIL_SCOPES = ["https:" + "//www.googleapis.com/auth/gmail.readonly"]
@@ -98,6 +101,100 @@ def extract_otp_code(text: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _fetch_otp_via_imap(
+    email_addr: str,
+    app_password: str,
+    after_epoch: int,
+    timeout_s: int,
+    poll_s: int,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    now_fn: Callable[[], float] = time.time,
+) -> str:
+    """Poll Gmail over IMAP SSL using a Google App Password for a 6-digit Trailblazer OTP."""
+    cleaned_password = app_password.replace(" ", "")
+    keywords = ("salesforce", "trailhead", "trailblazer", "code")
+    deadline = now_fn() + timeout_s
+
+    while True:
+        mail = imaplib.IMAP4_SSL("imap.gmail.com", 993)
+        try:
+            try:
+                mail.login(email_addr, cleaned_password)
+            except imaplib.IMAP4.error as exc:
+                raise GmailTokenExpiredError(f"Gmail IMAP login failed: {exc}") from exc
+
+            mail.select("INBOX", readonly=True)
+            status, data = mail.search(None, "ALL")
+            if status == "OK" and data and data[0]:
+                msg_ids = data[0].split()[-15:]
+                for msg_id in reversed(msg_ids):
+                    fetch_status, msg_data = mail.fetch(msg_id, "(RFC822)")
+                    if fetch_status != "OK" or not msg_data:
+                        continue
+                    raw_bytes = None
+                    for item in msg_data:
+                        if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], (bytes, bytearray)):
+                            raw_bytes = bytes(item[1])
+                            break
+                    if not raw_bytes:
+                        continue
+
+                    msg = email_lib.message_from_bytes(raw_bytes)
+                    date_header = msg.get("Date") or ""
+                    if date_header:
+                        try:
+                            msg_ts = parsedate_to_datetime(date_header).timestamp()
+                        except Exception:
+                            msg_ts = 0.0
+                        if msg_ts < after_epoch - 120:
+                            continue
+
+                    sender = (msg.get("From") or "").lower()
+                    subject = (msg.get("Subject") or "").lower()
+                    if not any(kw in sender or kw in subject for kw in keywords):
+                        continue
+
+                    parts_text: list[str] = []
+                    if msg.is_multipart():
+                        for part in msg.walk():
+                            ctype = (part.get_content_type() or "").lower()
+                            if ctype not in ("text/plain", "text/html"):
+                                continue
+                            payload = part.get_payload(decode=True)
+                            if not payload:
+                                continue
+                            charset = part.get_content_charset() or "utf-8"
+                            decoded = payload.decode(charset, errors="replace")
+                            if ctype == "text/html":
+                                decoded = _strip_html(decoded)
+                            parts_text.append(decoded)
+                    else:
+                        ctype = (msg.get_content_type() or "").lower()
+                        payload = msg.get_payload(decode=True)
+                        if payload:
+                            charset = msg.get_content_charset() or "utf-8"
+                            decoded = payload.decode(charset, errors="replace")
+                            if ctype == "text/html":
+                                decoded = _strip_html(decoded)
+                            parts_text.append(decoded)
+
+                    code = extract_otp_code("\n".join(parts_text))
+                    if code:
+                        return code
+        finally:
+            try:
+                mail.logout()
+            except Exception:
+                pass
+
+        if now_fn() >= deadline:
+            raise TimeoutError(
+                f"Timed out after {timeout_s}s waiting for a Trailblazer 6-digit OTP email after epoch {after_epoch}."
+            )
+        sleep(poll_s)
+
+
 def fetch_trailblazer_otp(
     after_epoch: int,
     timeout_s: int = 90,
@@ -107,8 +204,21 @@ def fetch_trailblazer_otp(
     sleep: Callable[[float], None] = time.sleep,
     now_fn: Callable[[], float] = time.time,
 ) -> str:
-    """Poll Gmail API for a Salesforce/Trailhead 6-digit OTP received at or after after_epoch."""
+    """Poll Gmail (IMAP App Password or Gmail API) for a Salesforce/Trailhead 6-digit OTP received at or after after_epoch."""
     if service is None:
+        app_password = os.getenv("GMAIL_APP_PASSWORD", "").strip()
+        email_addr = os.getenv("TRAILHEAD_EMAIL", "").strip()
+        if app_password and email_addr:
+            return _fetch_otp_via_imap(
+                email_addr,
+                app_password,
+                after_epoch,
+                timeout_s,
+                poll_s,
+                sleep=sleep,
+                now_fn=now_fn,
+            )
+
         from googleapiclient.discovery import build
 
         creds = load_gmail_credentials()

@@ -3,7 +3,7 @@
   "end_date": "2027-03-31",
   "last_run_date": "2026-12-31",
   "last_run_mode": "auto_quiz",
-  "last_status": "COMPLETED",
+  "last_status": "BLOCKED",
   "units_completed_today": 50,
   "total_units_completed": 50,
   "quests": {
@@ -64,7 +64,7 @@
       "status": "in_progress"
     }
   },
-  "last_error": "",
+  "last_error": "Visible reCAPTCHA challenge detected (https://www.google.com/recaptcha/api2/bframe?hl=en&v=hzvulbb)",
   "processed_unit_urls": [
     "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-basics/understand-vibe-coding-and-agentforce-vibes",
     "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-basics/navigate-the-agentforce-vibes-landscape",

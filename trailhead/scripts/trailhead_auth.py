@@ -54,8 +54,8 @@ def detect_captcha(page) -> str:
         if "recaptcha" in f_url and "bframe" in f_url:
             try:
                 el = frame.frame_element()
-                box = el.bounding_box() if el else None
-                if box and box.get("width", 0) > 150 and box.get("height", 0) > 150:
+                box = el.bounding_box() if (el and el.is_visible()) else None
+                if box and box.get("x", -1) >= 0 and box.get("y", -1) >= 0 and box.get("width", 0) > 150 and box.get("height", 0) > 150:
                     return f"Visible reCAPTCHA challenge detected ({f_url[:60]})"
             except Exception:
                 pass

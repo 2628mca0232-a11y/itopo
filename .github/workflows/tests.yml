@@ -33,3 +33,16 @@ jobs:
             echo "=== Running ${test_file} ==="
             python "${test_file}"
           done
+
+      - name: Compile Trailhead Python files
+        working-directory: trailhead
+        run: python -m py_compile scripts/*.py tests/*.py
+
+      - name: Run Trailhead unit tests
+        working-directory: trailhead
+        run: |
+          set -e
+          for t in tests/test_*.py; do
+            echo "=== Running ${t} ==="
+            python "$t"
+          done

@@ -1,16 +1,16 @@
 {
   "start_date": "2026-12-31",
   "end_date": "2027-03-31",
-  "last_run_date": "2026-12-31",
-  "last_run_mode": "auto_quiz",
+  "last_run_date": "2027-01-01",
+  "last_run_mode": "assisted",
   "last_status": "COMPLETED",
-  "units_completed_today": 153,
-  "total_units_completed": 153,
+  "units_completed_today": 32,
+  "total_units_completed": 185,
   "quests": {
     "get-started-with-agentforce-vibes": {
       "name": "Get Started with Agentforce Vibes Quest",
       "percent_complete": 0,
-      "completed_units": 56,
+      "completed_units": 72,
       "total_units": 0,
       "hands_on_remaining": 0,
       "status": "in_progress"
@@ -18,9 +18,9 @@
     "agentblazer-champion-nov-26-jan-27": {
       "name": "Become an Agentblazer Champion",
       "percent_complete": 0,
-      "completed_units": 121,
+      "completed_units": 131,
       "total_units": 0,
-      "hands_on_remaining": 7,
+      "hands_on_remaining": 0,
       "status": "in_progress"
     },
     "agentblazer-legend-nov-26-jan-27": {
@@ -42,9 +42,9 @@
     "ai-foundations-certifications": {
       "name": "AI Foundations Certifications Quest",
       "percent_complete": 0,
-      "completed_units": 33,
+      "completed_units": 34,
       "total_units": 0,
-      "hands_on_remaining": 6,
+      "hands_on_remaining": 1,
       "status": "in_progress"
     },
     "super-quest-agentforce-service-agents": {
@@ -58,7 +58,7 @@
     "join-the-trailblazer-community-on-slack": {
       "name": "Join the Trailblazer Community",
       "percent_complete": 0,
-      "completed_units": 0,
+      "completed_units": 5,
       "total_units": 0,
       "hands_on_remaining": 0,
       "status": "in_progress"
@@ -190,13 +190,45 @@
     "https://trailhead.salesforce.com/content/learn/modules/slack-ai/get-to-know-slack-ai",
     "https://trailhead.salesforce.com/content/learn/modules/slack-ai/work-smarter-with-slack-ai",
     "https://trailhead.salesforce.com/content/learn/modules/slack-ai/integrate-ai-agents-with-slack",
-    "https://trailhead.salesforce.com/content/learn/modules/slack-code-quick-look/explore-slack-code"
+    "https://trailhead.salesforce.com/content/learn/modules/slack-code-quick-look/explore-slack-code",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-basics/understand-vibe-coding-and-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-basics/use-execution-modes-and-prompting-effectively",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-model-switching-and-monetization/manage-costs-and-optimize-consumption",
+    "https://trailhead.salesforce.com/content/learn/modules/adding-context-to-your-agentforce-vibes-workflows/explore-context-types-and-how-to-add-them",
+    "https://trailhead.salesforce.com/content/learn/modules/devops-center-with-agentforce-vibes-quick-look/get-started-with-devops-center-and-agentforce-vibes",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-react-open-beta-quick-look/learn-about-agentforce-vibes-for-react-open-beta",
+    "https://trailhead.salesforce.com/content/learn/modules/native-mobile-apps-generation-with-mobile-procode-skills/get-started-with-mobile-procode-skills",
+    "https://trailhead.salesforce.com/content/learn/modules/native-mobile-apps-generation-with-mobile-procode-skills/install-skills-and-generate-your-first-app",
+    "https://trailhead.salesforce.com/content/learn/modules/native-mobile-apps-generation-with-mobile-procode-skills/go-offline-and-stay-secure",
+    "https://trailhead.salesforce.com/content/learn/modules/native-mobile-apps-generation-with-mobile-procode-skills/extend-your-app-with-agentforce",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-conversation-client-for-react-apps/discover-agentforce-conversation-client-for-react-applications",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-conversation-client-for-react-apps/integrate-and-customize-acc-in-react",
+    "https://trailhead.salesforce.com/content/learn/modules/salesforce-code-analyzer-with-agentforce-vibes/run-your-first-scan",
+    "https://trailhead.salesforce.com/content/learn/modules/salesforce-cms-and-agentforce-vibes/apply-salesforce-cms-content-to-a-react-app",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-for-agent-development/use-agentforce-vibes-to-get-to-know-an-agent",
+    "https://trailhead.salesforce.com/content/learn/modules/agentforce-vibes-for-lightning-app-development/co-create-and-preview-your-lightning-app",
+    "https://trailhead.salesforce.com/content/learn/modules/artificial-intelligence-fundamentals/get-started-with-artificial-intelligence",
+    "https://trailhead.salesforce.com/content/learn/modules/generative-ai-basics/understand-the-technology-ecosystem-of-generative-ai",
+    "https://trailhead.salesforce.com/content/learn/modules/large-language-models/learn-how-salesforce-uses-large-language-models",
+    "https://trailhead.salesforce.com/content/learn/modules/ai-fluency-fundamentals/apply-the-human-ai-collaboration-model",
+    "https://trailhead.salesforce.com/content/learn/modules/ai-fluency-fundamentals/amplify-your-impact-with-ai",
+    "https://trailhead.salesforce.com/content/learn/modules/data-fundamentals-for-ai/learn-about-data-and-ai",
+    "https://trailhead.salesforce.com/content/learn/modules/data-fundamentals-for-ai/understand-data-and-its-significance",
+    "https://trailhead.salesforce.com/content/learn/modules/data-fundamentals-for-ai/know-data-ethics-privacy-and-practical-implementation",
+    "https://trailhead.salesforce.com/content/learn/modules/prompt-fundamentals/write-better-prompts",
+    "https://trailhead.salesforce.com/content/learn/modules/prompt-builder-basics/get-to-know-prompt-builder",
+    "https://trailhead.salesforce.com/content/learn/modules/quick-start-agentforce-coworker/explore-agentforce-coworker",
+    "https://trailhead.salesforce.com/content/learn/modules/the-trailblazer-community-in-slack/meet-the-reimagined-trailblazer-community",
+    "https://trailhead.salesforce.com/content/learn/modules/the-trailblazer-community-in-slack/get-started-in-your-new-community",
+    "https://trailhead.salesforce.com/content/learn/modules/slack-basics/start-conversations-and-collaborate-in-channels",
+    "https://trailhead.salesforce.com/content/learn/modules/slack-basics/find-information-and-keep-work-organized",
+    "https://trailhead.salesforce.com/content/learn/modules/slack-basics/focus-on-what-matters-to-you"
   ],
   "questions_solved_today": 0,
   "verified_profile": {
     "badges": 12,
     "points": 5500,
     "rank": "Adventurer",
-    "checked_at": "2026-12-31T18:49:53.746372+00:00"
+    "checked_at": "2026-12-31T21:34:37.737654+00:00"
   }
 }

@@ -54,7 +54,6 @@ def load_tracker() -> dict:
     if TRACKER_PATH.exists():
         return json.loads(TRACKER_PATH.read_text(encoding="utf-8"))
     return {
-        "target_email": TARGET_EMAIL,
         "last_run_date": "",
         "last_run_mode": "assisted",
         "last_status": "PENDING",

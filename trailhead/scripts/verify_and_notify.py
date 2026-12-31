@@ -157,6 +157,10 @@ def main() -> None:
     units_today = int(after.get("units_completed_today", 0)) if after.get("last_run_date") == today_ist.isoformat() else 0
     before_units = int(before.get("units_completed_today", 0)) if before.get("last_run_date") == today_ist.isoformat() else 0
     total_units = int(after.get("total_units_completed", units_today))
+    before_total = int(before.get("total_units_completed", before_units))
+    run_delta = max(0, total_units - before_total)
+    if run_delta == 0 and units_today > before_units:
+        run_delta = units_today - before_units
     last_mode = str(after.get("last_run_mode", "auto_quiz")).upper()
     day_num = max(1, (today_ist - START_DATE).days + 1)
     pct = min(100, int(round((units_today / max(1, target_units)) * 100)))
@@ -170,23 +174,52 @@ def main() -> None:
         accent, badge_bg, badge_text = "#dc2626", "#fee2e2", "#991b1b"
 
     units_text, units_color = format_units_cell(before_units, units_today, target_units, is_ok)
+    solved_this_run_text = f"+{run_delta} units" if run_delta > 0 else "0 units"
+    solved_this_run_color = "#166534" if run_delta > 0 else "#6b7280"
+    total_done_text = f"{before_total} -> {total_units}" if run_delta > 0 else f"{total_units} Units"
     quests_list = active_quests(now_utc)
+    before_quests = before.get("quests", {}) if isinstance(before.get("quests"), dict) else {}
     quests_state = after.get("quests", {}) if isinstance(after.get("quests"), dict) else {}
     active_names = ", ".join(q.name for q in quests_list) or "None"
 
     e = html.escape
+    done_q = 0
+    in_prog_q = 0
+    not_started_q = 0
     quest_rows_html = ""
     for q in quests_list:
         qs = quests_state.get(q.slug, {})
         q_pct = int(qs.get("percent_complete", 0))
-        q_done = int(qs.get("completed_units", 0))
+        prev_done = int(before_quests.get(q.slug, {}).get("completed_units", 0))
+        now_done = int(quests_state.get(q.slug, {}).get("completed_units", 0))
+        q_delta = max(0, now_done - prev_done)
+        if q_pct >= 100:
+            done_q += 1
+            q_status_text = f"100% · {now_done} units"
+            q_status_color = "#166534"
+        elif q_delta > 0:
+            in_prog_q += 1
+            prefix = f"{q_pct}% · " if q_pct > 0 else ""
+            q_status_text = f"{prefix}{prev_done} -> {now_done} (+{q_delta})"
+            q_status_color = "#166534"
+        elif now_done > 0:
+            in_prog_q += 1
+            prefix = f"{q_pct}% · " if q_pct > 0 else ""
+            q_status_text = f"{prefix}{now_done} units done"
+            q_status_color = "#111827"
+        else:
+            not_started_q += 1
+            q_status_text = "Not started"
+            q_status_color = "#6b7280"
         tier_color = "#dc2626" if q.priority_tier == "URGENT" else "#4b5563"
         quest_rows_html += (
             f'<tr><td style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#374151;">'
             f'{e(q.name)} <span style="font-size:11px;font-weight:600;color:{tier_color};">({e(q.priority_tier)})</span></td>'
-            f'<td style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;font-weight:600;text-align:right;color:#111827;white-space:nowrap;">'
-            f'{q_pct}% &middot; {q_done} units</td></tr>'
+            f'<td style="padding:8px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;font-weight:600;text-align:right;color:{q_status_color};white-space:nowrap;">'
+            f'{e(q_status_text)}</td></tr>'
         )
+
+    quests_status_text = f"{done_q} Done · {in_prog_q} Active · {not_started_q} Not Started"
 
     runner_row_html = ""
     if runner_status:
@@ -238,8 +271,11 @@ def main() -> None:
       </div>
 
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background:#f9fafb;border:1px solid #e5e7eb;margin-bottom:18px;">
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Previous Total</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:600;text-align:right;color:#4b5563;">{before_total} Units</td></tr>
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Solved This Run</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:700;text-align:right;color:{solved_this_run_color};">{e(solved_this_run_text)}</td></tr>
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Total Done Till Now</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:700;text-align:right;color:#111827;">{e(total_done_text)}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Units Today</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:700;text-align:right;color:{units_color};">{e(units_text)}</td></tr>
-        <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Total Units Completed</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:700;text-align:right;color:#111827;">{total_units} Units</td></tr>
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Quests Status</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;color:#111827;">{e(quests_status_text)}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Execution Mode</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;">{e(last_mode)}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Live Session Check</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;">{e(auth_status)}</td></tr>
         {runner_row_html}
@@ -268,7 +304,11 @@ def main() -> None:
         f"Mode: {run_mode} ({last_mode}) | Account: {email}\n"
         f"Day {day_num}/{TOTAL_SCHEDULE_DAYS}: {units_today}/{target_units} Units ({pct}%)\n"
         f"Reason: {reason}\n"
-        f"Total Units Completed: {total_units}\n"
+        f"Previous Total: {before_total} Units\n"
+        f"Solved This Run: {solved_this_run_text}\n"
+        f"Total Done Till Now: {total_done_text}\n"
+        f"Units Today: {units_text}\n"
+        f"Quests Status: {quests_status_text}\n"
         f"Active Quests: {active_names}\n"
         f"Runner Check: {runner_status or 'N/A'} {runner_details}\n"
         f"Fallback Retry: {retry_status or 'N/A'} {retry_details}\n"
@@ -286,7 +326,11 @@ def main() -> None:
                 f"\n### Independent Trailhead Verification\n"
                 f"- **Verdict:** `{verdict}` ({run_mode})\n"
                 f"- **Proof:** {reason}\n"
-                f"- **Units Today:** `{units_text}` | **Total:** `{total_units}`\n"
+                f"- **Previous Total:** `{before_total} Units`\n"
+                f"- **Solved This Run:** `{solved_this_run_text}`\n"
+                f"- **Total Done Till Now:** `{total_done_text}`\n"
+                f"- **Units Today:** `{units_text}`\n"
+                f"- **Quests Status:** `{quests_status_text}`\n"
             )
 
     notify_only_if_not_done = os.getenv("NOTIFY_ONLY_IF_NOT_DONE", "false").strip().lower() in ("1", "true", "yes")

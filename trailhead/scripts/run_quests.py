@@ -140,7 +140,7 @@ def classify_unit_type(unit_body: str) -> str:
 
 
 def parse_trailmix_progress(page_text: str) -> int:
-    match = re.search(r"(\d{1,3})\s*%\s*(?:complete|completed)?", page_text, re.I)
+    match = re.search(r"(\d{1,3})\s*%\s*complet(?:e|ed)", page_text, re.I)
     if match:
         return min(100, int(match.group(1)))
     return 0
@@ -510,7 +510,7 @@ def main() -> None:
                 if detect_captcha(page):
                     raise CaptchaBlockedError(f"CAPTCHA encountered on quest {quest.slug}")
 
-                quest_body = page.inner_text("body")
+                quest_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
                 pct = parse_trailmix_progress(quest_body)
                 q_state = tracker.setdefault("quests", {}).setdefault(quest.slug, {"name": quest.name})
                 q_state["name"] = quest.name

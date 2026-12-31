@@ -1,6 +1,7 @@
 """Centralized configuration, quest registry, and pacing logic."""
 
 from __future__ import annotations
+import os
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -18,8 +19,8 @@ DAILY_TARGET_UNITS = 40
 URGENT_BOOST_CAP = 120
 URGENT_WINDOW_HOURS = 48
 
-TARGET_EMAIL = "aman.data499@gmail.com"
-FORBIDDEN_ACCOUNTS = frozenset({"rajshekharil5g", "rajshekhar.verma@kiet.edu"})
+TARGET_EMAIL = os.getenv("TRAILHEAD_EMAIL", "").strip()
+FORBIDDEN_ACCOUNTS = frozenset(x.strip().lower() for x in os.getenv("FORBIDDEN_ACCOUNTS", "rajshekharil5g").split(",") if x.strip())
 
 DEFAULT_LLM_MODEL = "qwen2.5:3b"
 DEFAULT_OLLAMA_HOST = "http:" + "//127.0.0.1:11434"

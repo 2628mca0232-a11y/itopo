@@ -235,8 +235,13 @@ def _attempt_email_otp_login(page, email: str) -> None:
         "a:has-text('Email')",
         "button:has-text('Continue with Email')",
         "button:has-text('Log in with Email')",
+        "button:has-text('Sign in with Email')",
+        "a:has-text('Sign in with Email')",
+        "[data-se='email-button']",
     )
     email_input_selectors = (
+        "input[name='identifier']",
+        "input[autocomplete='username']",
         "input[type='email']",
         "input[name*='email' i]",
         "input[id*='email' i]",
@@ -244,6 +249,7 @@ def _attempt_email_otp_login(page, email: str) -> None:
         "input[autocomplete='email']",
         "input[aria-label*='email' i]",
         "input[type='text']",
+        "input:not([type='hidden']):not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='password'])",
     )
 
     email_loc = None
@@ -265,6 +271,11 @@ def _attempt_email_otp_login(page, email: str) -> None:
 
     if email_loc is None:
         print(f"[AUTH] Debug URL when email field missing: {page.url}", flush=True)
+        try:
+            _dbg_btns = page.eval_on_selector_all("button, a, input", "els => els.filter(e => e.offsetParent).slice(0, 20).map(e => ({tag: e.tagName, type: e.type || '', name: e.name || '', id: e.id || '', text: (e.innerText || e.value || '').trim().slice(0, 40)}))")
+            print(f"[AUTH] Debug title={page.title()!r} body={page.inner_text('body')[:400]!r} controls={_dbg_btns}", flush=True)
+        except Exception as _dbg_exc:
+            print(f"[AUTH] Debug inspect failed: {_dbg_exc}", flush=True)
         raise RuntimeError(f"Trailhead Email input field not found (URL: {page.url}).")
 
     email_loc.click(timeout=5000)
@@ -279,6 +290,7 @@ def _attempt_email_otp_login(page, email: str) -> None:
             "button:has-text('Send Code')",
             "button:has-text('Next')",
             "button[type='submit']",
+            "input[type='submit']",
         ),
         wait_ms=3000,
     )
@@ -301,6 +313,7 @@ def _attempt_email_otp_login(page, email: str) -> None:
             "button:has-text('Continue')",
             "button:has-text('Log In')",
             "button[type='submit']",
+            "input[type='submit']",
         ),
         wait_ms=7000,
     )

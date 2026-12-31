@@ -233,13 +233,10 @@ def detect_captcha(page) -> bool:
 
 def is_authenticated(page) -> bool:
     try:
+        if page.locator("[class*='LoginRequiredDialog']").count() > 0:
+            return False
         if page.locator("button[aria-label^='Streak:']").count() > 0:
             return True
-        body = page.inner_text("body")
-        has_login_btn = page.locator("button:has-text('Login'), button:has-text('Sign In'), a:has-text('Login')").count() > 0
-        if not has_login_btn and ("Free" in body or "Pro" in body or "Solve Problem" in body):
-            if page.locator("button:has-text('Log in'), button:has-text('Sign in')").count() == 0:
-                return True
     except Exception:
         pass
     return False
@@ -282,20 +279,62 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
     ):
         loc = page.locator(sel)
         if loc.count() > 0 and loc.first.is_visible():
+            txt = (loc.first.inner_text() or "").strip()
+            if "google" in txt.lower():
+                continue
             loc.first.click()
             page.wait_for_timeout(2000)
             break
 
-    for sel in (
-        "button:has-text('Continue with Email')",
-        "button:has-text('Email')",
-        "button:has-text('OTP')",
-    ):
-        loc = page.locator(sel)
-        if loc.count() > 0 and loc.first.is_visible():
-            if page.locator("input[type='email'], input[name*='email' i]").count() == 0:
-                loc.first.click()
-                page.wait_for_timeout(1500)
+    if page.locator("input[type='email']:visible, input[name*='email' i]:visible").count() == 0:
+        if "/potd" in (page.url or ""):
+            solve_btn = page.locator("button:has-text('Solve Problem')")
+            if solve_btn.count() > 0 and solve_btn.first.is_visible():
+                solve_btn.first.click()
+                page.wait_for_timeout(3000)
+        run_btn = page.locator("button[aria-label='Run Code']")
+        if run_btn.count() > 0 and run_btn.first.is_visible():
+            run_btn.first.click()
+            page.wait_for_timeout(2000)
+        dialog_login = page.locator(
+            "[role='dialog'] a:has-text('Login'), [role='dialog'] a:has-text('Sign In'), "
+            "[role='dialog'] a:has-text('Log in'), [role='dialog'] button:has-text('Login'), "
+            "[role='dialog'] button:has-text('Sign In'), [role='dialog'] button:has-text('Log in')"
+        )
+        for i in range(dialog_login.count()):
+            el = dialog_login.nth(i)
+            if not el.is_visible():
+                continue
+            txt = (el.inner_text() or "").strip()
+            if "google" in txt.lower():
+                continue
+            el.click()
+            page.wait_for_timeout(2000)
+            break
+
+    if page.locator("input[type='email']:visible, input[name*='email' i]:visible").count() == 0:
+        for sel in (
+            "button:has-text('Continue with Email')",
+            "button:has-text('Email')",
+            "button:has-text('OTP')",
+        ):
+            loc = page.locator(sel)
+            clicked_email_opt = False
+            for i in range(loc.count()):
+                el = loc.nth(i)
+                if not el.is_visible():
+                    continue
+                txt = (el.inner_text() or "").strip()
+                if "google" in txt.lower():
+                    continue
+                if txt in ("Continue with Email", "Email", "OTP") or any(
+                    k in txt.lower() for k in ("continue with email", "email", "otp")
+                ):
+                    el.click()
+                    page.wait_for_timeout(1500)
+                    clicked_email_opt = True
+                    break
+            if clicked_email_opt:
                 break
 
     email_input = None
@@ -303,6 +342,7 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
         "input[type='email']",
         "input[name*='email' i]",
         "input[placeholder*='email' i]",
+        "[role='dialog'] input[type='text']",
     ):
         loc = page.locator(sel)
         if loc.count() > 0 and loc.first.is_visible():
@@ -310,6 +350,27 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
             break
 
     if email_input is None:
+        btns = []
+        btn_loc = page.locator("button:visible, a:visible")
+        for i in range(min(btn_loc.count(), 100)):
+            try:
+                t = (btn_loc.nth(i).inner_text() or "").strip().replace("\n", " ")
+                if t and t not in btns:
+                    btns.append(t)
+            except Exception:
+                pass
+        placeholders = []
+        inp_loc = page.locator("input:visible")
+        for i in range(inp_loc.count()):
+            try:
+                ph = (inp_loc.nth(i).get_attribute("placeholder") or "").strip()
+                nm = (inp_loc.nth(i).get_attribute("name") or "").strip()
+                tp = (inp_loc.nth(i).get_attribute("type") or "").strip()
+                placeholders.append({"type": tp, "name": nm, "placeholder": ph})
+            except Exception:
+                pass
+        print(f"[AUTH] Email input not found. Visible buttons: {btns[:40]}")
+        print(f"[AUTH] Visible inputs: {placeholders}")
         return False
 
     email_input.fill(email_addr)
@@ -324,9 +385,17 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
         "button[type='submit']",
     ):
         loc = page.locator(sel)
-        if loc.count() > 0 and loc.first.is_visible():
-            loc.first.click()
+        for i in range(loc.count()):
+            el = loc.nth(i)
+            if not el.is_visible():
+                continue
+            txt = (el.inner_text() or "").strip()
+            if "google" in txt.lower():
+                continue
+            el.click()
             clicked = True
+            break
+        if clicked:
             break
     if not clicked:
         email_input.press("Enter")

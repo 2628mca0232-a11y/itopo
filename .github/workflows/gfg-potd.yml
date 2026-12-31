@@ -2,10 +2,10 @@ name: Daily GFG POTD Automation
 
 on:
   schedule:
-    - cron: '07 3 * * *' # 8:37 AM IST, staggered from Trailhead
-    - cron: '13 4 * * *' # 9:43 AM IST, morning backup
-    - cron: '30 9 * * *' # 3:00 PM IST, afternoon retry
-    - cron: '15 14 * * *' # 7:45 PM IST, evening safety net
+    - cron: '47 18 * * *' # 12:17 AM IST (lands ~8 AM IST with GH delay)
+    - cron: '17 20 * * *' # 1:47 AM IST (lands ~10 AM IST with GH delay)
+    - cron: '17 23 * * *' # 4:47 AM IST (lands ~1 PM IST with GH delay)
+    - cron: '17 3 * * *' # 8:47 AM IST (lands ~5 PM IST with GH delay)
   workflow_dispatch:
 
 permissions:

@@ -79,7 +79,7 @@ QUESTS: tuple[Quest, ...] = (
     ),
     Quest(
         slug="get-started-as-a-datablazer",
-        name="Get Started as a Datablzer Quest",
+        name="Get Started as a Datablazer Quest",
         prize="Datablazer Mug (1 of 200)",
         points=700,
         deadline_utc=datetime(2027, 2, 1, 2, 0, 0, tzinfo=UTC),

@@ -3,9 +3,9 @@
   "end_date": "2027-03-31",
   "last_run_date": "2026-12-31",
   "last_run_mode": "auto_quiz",
-  "last_status": "BLOCKED",
-  "units_completed_today": 50,
-  "total_units_completed": 50,
+  "last_status": "COMPLETED",
+  "units_completed_today": 60,
+  "total_units_completed": 60,
   "quests": {
     "get-started-with-agentforce-vibes": {
       "name": "Get Started with Agentforce Vibes Quest",
@@ -18,7 +18,7 @@
     "agentblazer-champion-nov-26-jan-27": {
       "name": "Become an Agentblazer Champion",
       "percent_complete": 0,
-      "completed_units": 14,
+      "completed_units": 24,
       "total_units": 0,
       "hands_on_remaining": 0,
       "status": "in_progress"
@@ -134,7 +134,17 @@
     "https://trailhead.salesforce.com/content/learn/modules/ai-fluency-fundamentals/strengthen-your-human-advantage",
     "https://trailhead.salesforce.com/content/learn/modules/ai-fluency-fundamentals/amplify-your-impact-with-ai",
     "https://trailhead.salesforce.com/content/learn/modules/data-fundamentals-for-ai/learn-about-data-and-ai",
-    "https://trailhead.salesforce.com/content/learn/modules/data-fundamentals-for-ai/understand-data-and-its-significance"
+    "https://trailhead.salesforce.com/content/learn/modules/data-fundamentals-for-ai/understand-data-and-its-significance",
+    "https://trailhead.salesforce.com/content/learn/modules/data-fundamentals-for-ai/discover-ai-techniques-and-applications",
+    "https://trailhead.salesforce.com/content/learn/modules/data-fundamentals-for-ai/know-data-ethics-privacy-and-practical-implementation",
+    "https://trailhead.salesforce.com/content/learn/modules/ai-data-crm-quick-look/learn-how-ai-data-crm-work-together",
+    "https://trailhead.salesforce.com/content/learn/modules/prompt-fundamentals/get-started-with-prompts",
+    "https://trailhead.salesforce.com/content/learn/modules/prompt-fundamentals/write-better-prompts",
+    "https://trailhead.salesforce.com/content/learn/modules/prompt-fundamentals/explore-prompt-design-patterns",
+    "https://trailhead.salesforce.com/content/learn/modules/prompt-fundamentals/learn-why-model-fit-matters",
+    "https://trailhead.salesforce.com/content/learn/modules/prompt-fundamentals/test-and-improve-prompts",
+    "https://trailhead.salesforce.com/content/learn/modules/prompt-builder-basics/get-to-know-prompt-builder",
+    "https://trailhead.salesforce.com/content/learn/modules/prompt-builder-basics/create-and-ground-prompt-templates"
   ],
   "questions_solved_today": 0
 }

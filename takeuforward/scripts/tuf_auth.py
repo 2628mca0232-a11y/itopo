@@ -284,7 +284,7 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
             txt = (loc.first.inner_text() or "").strip()
             if "google" in txt.lower():
                 continue
-            loc.first.click()
+            loc.first.click(force=True)
             page.wait_for_timeout(2000)
             break
 
@@ -299,8 +299,8 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
             run_btn.first.click()
             page.wait_for_timeout(2000)
         dialog_login = page.locator(
-            "[role='dialog'] button:has-text('Log in/Sign up'), [role='dialog'] a:has-text('Log in/Sign up'), "
-            "button:has-text('Log in/Sign up'), a:has-text('Log in/Sign up'), "
+            "[role='dialog'] button:has-text('Get started'), [role='dialog'] button:has-text('Log in/Sign up'), "
+            "[role='dialog'] button:has-text('Login'), [role='dialog'] button:has-text('Sign in'), "
             "[role='dialog'] a:has-text('Login'), [role='dialog'] a:has-text('Sign In'), "
             "[role='dialog'] a:has-text('Log in'), [role='dialog'] button:has-text('Login'), "
             "[role='dialog'] button:has-text('Sign In'), [role='dialog'] button:has-text('Log in')"
@@ -310,9 +310,9 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
             if not el.is_visible():
                 continue
             txt = (el.inner_text() or "").strip()
-            if "google" in txt.lower():
+            if any(k in txt.lower() for k in ("google", "skip", "close")):
                 continue
-            el.click()
+            el.click(force=True)
             page.wait_for_timeout(2000)
             break
 

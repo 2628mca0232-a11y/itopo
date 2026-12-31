@@ -113,20 +113,30 @@ def ask_ollama(prompt: str, temperature: float = 0.15) -> str:
 
 
 def select_python_language(page) -> None:
-    trigger = page.locator("button[aria-label='Programming language']")
+    trigger = page.locator("button[aria-label='Programming language'], button:has-text('C++'), button:has-text('Java')")
     if trigger.count() == 0:
+        print("[TUF] Language selector button not found.")
         return
-    current = (trigger.first.inner_text() or "").strip().lower()
-    if "python" in current:
+    current = (trigger.first.inner_text() or "").strip()
+    print(f"[TUF] Current language: {current}")
+    if "python" in current.lower():
         return
     trigger.first.click()
-    page.wait_for_timeout(1000)
-    for opt in ("Python3", "Python"):
-        loc = page.locator(f"[role='option']:has-text('{opt}'), li:has-text('{opt}')")
+    page.wait_for_timeout(1200)
+    for opt in ("Python3", "Python 3", "Python"):
+        loc = page.locator(
+            f"[role='option']:has-text('{opt}'), li:has-text('{opt}'), "
+            f"button:has-text('{opt}'), div[role='menuitem']:has-text('{opt}')"
+        )
         if loc.count() > 0:
-            loc.first.click()
-            page.wait_for_timeout(1500)
-            return
+            for idx in range(loc.count()):
+                el = loc.nth(idx)
+                if el.is_visible():
+                    el.click()
+                    page.wait_for_timeout(1500)
+                    print(f"[TUF] Switched language to: {opt}")
+                    return
+    print("[TUF] Warning: Could not find Python option in language dropdown.")
 
 
 def get_monaco_code(page) -> str:
@@ -205,8 +215,11 @@ def main() -> None:
             page.wait_for_timeout(4000)
 
             problem_url = page.url
-            h1 = page.locator("h1, h2").first
-            problem_title = h1.inner_text().strip() if h1.count() > 0 else "takeUforward POTD"
+            h1 = page.locator("h1").first
+            raw_title = h1.inner_text().strip() if h1.count() > 0 else ""
+            if not raw_title or "CHALLENGE" in raw_title.upper() or "COMMIT" in raw_title.upper():
+                raw_title = problem_url.rstrip("/").split("/")[-1].replace("-", " ").title()
+            problem_title = raw_title or "takeUforward POTD"
             print(f"[TUF] Problem: {problem_title} ({problem_url})")
 
             select_python_language(page)
@@ -256,22 +269,32 @@ def main() -> None:
                 run_btn.click()
                 page.wait_for_timeout(8000)
                 run_body = page.inner_text("body")
-                if any(err in run_body for err in ("Runtime Error", "SyntaxError", "Compile Error", "Wrong Answer")):
+                if any(err in run_body for err in ("Runtime Error", "SyntaxError", "Compile Error", "Compilation Error", "Wrong Answer", "Time Limit Exceeded")):
                     last_error = run_body[-1200:]
-                    print(f"[TUF] Attempt {attempt} Run Code failed.")
+                    print(f"[TUF] Attempt {attempt} Run Code failed: {last_error[-300:]!r}")
                     continue
 
                 submit_btn = page.locator("button[aria-label='Submit Code']").first
                 submit_btn.click()
-                page.wait_for_timeout(12000)
-                sub_body = page.inner_text("body")
-                if any(ok_m in sub_body for ok_m in ("Accepted", "All Test Cases Passed", "Solved", "Congratulations")):
-                    submitted = True
-                    verdict_note = f"Accepted on attempt {attempt} via Playwright + Ollama."
-                    page.screenshot(path=str(shot_path), full_page=False)
+                sub_body = ""
+                failed_early = False
+                for _ in range(10):
+                    page.wait_for_timeout(2000)
+                    sub_body = page.inner_text("body")
+                    if any(ok_m in sub_body for ok_m in ("Accepted", "All Test Cases Passed", "Congratulations", "Successfully Submitted")):
+                        submitted = True
+                        verdict_note = f"Accepted on attempt {attempt} via Playwright + Ollama."
+                        page.screenshot(path=str(shot_path), full_page=False)
+                        break
+                    if any(err_m in sub_body for err_m in ("Wrong Answer", "Runtime Error", "Compilation Error", "Compile Error", "Time Limit Exceeded")):
+                        failed_early = True
+                        print(f"[TUF] Attempt {attempt} Submit failed: {sub_body[-300:]!r}")
+                        break
+                if submitted:
                     break
                 last_error = sub_body[-1200:]
-                print(f"[TUF] Attempt {attempt} Submit did not confirm Accepted.")
+                if not failed_early:
+                    print(f"[TUF] Attempt {attempt} Submit did not confirm Accepted: {sub_body[-300:]!r}")
 
             if submitted:
                 page.goto(TUF_POTD_URL, wait_until="domcontentloaded", timeout=60000)

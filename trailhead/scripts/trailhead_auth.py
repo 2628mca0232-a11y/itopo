@@ -49,16 +49,38 @@ def launch_stealth_context(playwright, *, storage_state: Path | None = None):
 def detect_captcha(page) -> str:
     for frame in page.frames:
         f_url = (frame.url or "").lower()
-        if any(k in f_url for k in ("turnstile", "hcaptcha", "challenges.cloudflare")):
-            return f"CAPTCHA iframe detected ({f_url[:60]})"
-        if "recaptcha" in f_url and "bframe" in f_url:
-            try:
-                el = frame.frame_element()
-                box = el.bounding_box() if (el and el.is_visible()) else None
-                if box and box.get("x", -1) >= 0 and box.get("y", -1) >= 0 and box.get("width", 0) > 150 and box.get("height", 0) > 150:
-                    return f"Visible reCAPTCHA challenge detected ({f_url[:60]})"
-            except Exception:
-                pass
+        is_recaptcha_bframe = "recaptcha" in f_url and "bframe" in f_url
+        is_other_captcha = any(k in f_url for k in ("turnstile", "hcaptcha", "challenges.cloudflare"))
+        if not (is_recaptcha_bframe or is_other_captcha):
+            continue
+        try:
+            el = frame.frame_element()
+            if not el:
+                continue
+            truly_blocking = el.evaluate(
+                """(iframe) => {
+                  const r = iframe.getBoundingClientRect();
+                  if (!r || r.width < 120 || r.height < 120) return false;
+                  if (r.right <= 0 || r.bottom <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) return false;
+                  let cur = iframe;
+                  while (cur && cur.nodeType === 1) {
+                    const st = window.getComputedStyle(cur);
+                    if (!st || st.display === 'none' || st.visibility === 'hidden' || st.pointerEvents === 'none') return false;
+                    if (parseFloat(st.opacity || '1') <= 0.1) return false;
+                    cur = cur.parentElement;
+                  }
+                  const cx = Math.min(window.innerWidth - 1, Math.max(0, r.left + r.width / 2));
+                  const cy = Math.min(window.innerHeight - 1, Math.max(0, r.top + r.height / 2));
+                  const topEl = document.elementFromPoint(cx, cy);
+                  if (!topEl) return true;
+                  return topEl === iframe || iframe.contains(topEl) || (iframe.parentElement && iframe.parentElement.contains(topEl));
+                }"""
+            )
+            if truly_blocking:
+                label = "Visible reCAPTCHA challenge detected" if is_recaptcha_bframe else "Visible CAPTCHA challenge detected"
+                return f"{label} ({f_url[:60]})"
+        except Exception:
+            pass
     try:
         txt = page.inner_text("body")[:2500].lower()
         if any(m in txt for m in ("verify you are human", "just a moment", "complete the captcha")):
@@ -231,9 +253,6 @@ def _attempt_email_otp_login(page, email: str) -> None:
         print(f"[AUTH] Clicked Trailhead login entry button; URL={page.url}", flush=True)
 
     check_onboarding_wall(page)
-    cap = detect_captcha(page)
-    if cap:
-        raise CaptchaBlockedError(cap)
 
     email_btn_selectors = (
         "button:has-text('Email')",
@@ -270,11 +289,10 @@ def _attempt_email_otp_login(page, email: str) -> None:
                 break
         page.wait_for_timeout(1000)
 
-    cap = detect_captcha(page)
-    if cap:
-        raise CaptchaBlockedError(cap)
-
     if email_loc is None:
+        cap = detect_captcha(page)
+        if cap:
+            raise CaptchaBlockedError(cap)
         print(f"[AUTH] Debug URL when email field missing: {page.url}", flush=True)
         try:
             _dbg_btns = page.eval_on_selector_all("button, a, input", "els => els.filter(e => e.offsetParent).slice(0, 20).map(e => ({tag: e.tagName, type: e.type || '', name: e.name || '', id: e.id || '', text: (e.innerText || e.value || '').trim().slice(0, 40)}))")

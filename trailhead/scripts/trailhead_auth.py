@@ -49,11 +49,19 @@ def launch_stealth_context(playwright, *, storage_state: Path | None = None):
 def detect_captcha(page) -> str:
     for frame in page.frames:
         f_url = (frame.url or "").lower()
-        if any(k in f_url for k in ("recaptcha", "turnstile", "hcaptcha", "challenges.cloudflare")):
+        if any(k in f_url for k in ("turnstile", "hcaptcha", "challenges.cloudflare")):
             return f"CAPTCHA iframe detected ({f_url[:60]})"
+        if "recaptcha" in f_url and "bframe" in f_url:
+            try:
+                el = frame.frame_element()
+                box = el.bounding_box() if el else None
+                if box and box.get("width", 0) > 150 and box.get("height", 0) > 150:
+                    return f"Visible reCAPTCHA challenge detected ({f_url[:60]})"
+            except Exception:
+                pass
     try:
         txt = page.inner_text("body")[:2500].lower()
-        if any(m in txt for m in ("verify you are human", "just a moment", "cloudflare", "captcha")):
+        if any(m in txt for m in ("verify you are human", "just a moment", "complete the captcha")):
             return "Human verification / CAPTCHA detected"
     except Exception:
         pass

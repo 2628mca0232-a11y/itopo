@@ -2,10 +2,12 @@ name: Daily GFG POTD Automation
 
 on:
   schedule:
-    - cron: '47 18 * * *' # 12:17 AM IST (lands ~8 AM IST with GH delay)
-    - cron: '17 20 * * *' # 1:47 AM IST (lands ~10 AM IST with GH delay)
-    - cron: '17 23 * * *' # 4:47 AM IST (lands ~1 PM IST with GH delay)
-    - cron: '17 3 * * *' # 8:47 AM IST (lands ~5 PM IST with GH delay)
+    - cron: '47 18 * * *' # 12:17 AM IST (~8:00 AM IST with GH delay - primary solve)
+    - cron: '47 22 * * *' # 4:17 AM IST (~12:00 PM IST with GH delay - midday retry)
+    - cron: '47 2 * * *'  # 8:17 AM IST (~4:00 PM IST with GH delay - afternoon retry)
+    - cron: '47 4 * * *'  # 10:17 AM IST (~6:00 PM IST with GH delay - evening retry #1)
+    - cron: '47 6 * * *'  # 12:17 PM IST (~8:00 PM IST with GH delay - evening retry #2)
+    - cron: '17 8 * * *'  # 1:47 PM IST (~9:30 PM IST with GH delay - final evening retry)
   workflow_dispatch:
 
 permissions:

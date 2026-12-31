@@ -271,6 +271,8 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
         raise CaptchaBlockedError("CAPTCHA detected on takeUforward POTD page.")
 
     for sel in (
+        "button:has-text('Log in/Sign up')",
+        "a:has-text('Log in/Sign up')",
         "button:has-text('Login')",
         "button:has-text('Sign In')",
         "button:has-text('Log in')",
@@ -297,6 +299,8 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
             run_btn.first.click()
             page.wait_for_timeout(2000)
         dialog_login = page.locator(
+            "[role='dialog'] button:has-text('Log in/Sign up'), [role='dialog'] a:has-text('Log in/Sign up'), "
+            "button:has-text('Log in/Sign up'), a:has-text('Log in/Sign up'), "
             "[role='dialog'] a:has-text('Login'), [role='dialog'] a:has-text('Sign In'), "
             "[role='dialog'] a:has-text('Log in'), [role='dialog'] button:has-text('Login'), "
             "[role='dialog'] button:has-text('Sign In'), [role='dialog'] button:has-text('Log in')"

@@ -44,7 +44,7 @@
       "percent_complete": 0,
       "completed_units": 34,
       "total_units": 0,
-      "hands_on_remaining": 1,
+      "hands_on_remaining": 0,
       "status": "in_progress"
     },
     "super-quest-agentforce-service-agents": {
@@ -229,6 +229,6 @@
     "badges": 12,
     "points": 5500,
     "rank": "Adventurer",
-    "checked_at": "2026-12-31T21:34:37.737654+00:00"
+    "checked_at": "2026-12-31T22:08:45.847296+00:00"
   }
 }

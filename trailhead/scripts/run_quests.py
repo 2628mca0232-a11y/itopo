@@ -196,36 +196,34 @@ def _is_module_url(url: str) -> bool:
     return False
     
 
-def expand_to_units(page, item: dict[str, str], depth: int = 0) -> list[dict[str, str]]:
+def iter_item_units(page, item: dict[str, str], depth: int = 0):
     url = item["url"]
     if "maintain-your-salesforce-certifications" in url or "/superbadges/" in url:
-        return []
+        return
     if _is_unit_url(url):
-        return [item]
+        yield item
+        return
     if depth >= 2:
-        return []
+        return
     try:
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(2000)
         children = extract_incomplete_units(page, units_only=True)
         if children:
             print(f"[MODULE] Expanded '{item['title']}' -> {len(children)} incomplete units", flush=True)
-            return children
+            for child in children:
+                yield child
+            return
         if "/trails/" in url:
             mods = [
                 m for m in extract_incomplete_units(page, units_only=False)
                 if _is_module_url(m["url"]) and m["url"] != url
             ]
-            print(f"[TRAIL] Expanded '{item['title']}' -> {len(mods)} incomplete modules", flush=True)
-            expanded: list[dict[str, str]] = []
-            for mod in mods[:8]:
-                expanded.extend(expand_to_units(page, mod, depth=depth + 1))
-                if len(expanded) >= 12:
-                    break
-            return expanded
+            print(f"[TRAIL] Expanded '{item['title']}' -> {len(mods)} incomplete modules (completing all)", flush=True)
+            for mod in mods:
+                yield from iter_item_units(page, mod, depth=depth + 1)
     except Exception as exc:
         print(f"[MODULE] Could not expand {url}: {exc}", flush=True)
-    return []
     
 def build_assisted_guide(quest: Quest, unit_title: str, unit_type: str, unit_body: str) -> str:
     prompt = (
@@ -497,6 +495,14 @@ def main() -> None:
         try:
             browser, context, page = open_authenticated_session(p, email, prefer_saved_session=False)
             quests_to_run = active_quests(now_utc)
+            tier_order = {"URGENT": 0, "JANUARY": 1, "LATER": 2}
+            quests_map = tracker.get("quests", {})
+            quests_to_run.sort(
+                key=lambda q: (
+                    tier_order.get(q.priority_tier, 9),
+                    0 if (quests_map.get(q.slug, {}).get("completed_units", 0) > 0 and quests_map.get(q.slug, {}).get("percent_complete", 0) < 100) else 1,
+                )
+            )
 
             for quest in quests_to_run:
                 if int(tracker.get("units_completed_today", 0)) >= daily_cap:
@@ -525,17 +531,17 @@ def main() -> None:
                 top_items = extract_incomplete_units(page, units_only=False)
                 print(f"[QUEST] {quest.name}: {pct}% complete, {len(top_items)} incomplete items found", flush=True)
                 hands_on_count = 0
+                quest_units_processed = False
 
                 for item in top_items:
                     if int(tracker.get("units_completed_today", 0)) >= daily_cap:
                         break
-                    units = expand_to_units(page, item)
-
-                    for unit in units:
+                    for unit in iter_item_units(page, item):
                         if int(tracker.get("units_completed_today", 0)) >= daily_cap:
                             break
                         if unit["url"] in processed_set:
                             continue
+                        quest_units_processed = True
 
                         page.goto(unit["url"], wait_until="domcontentloaded", timeout=60000)
                         page.wait_for_timeout(random.randint(2000, 3500))
@@ -589,6 +595,15 @@ def main() -> None:
                             processed_set.add(unit["url"])
                             save_tracker(tracker)
 
+                if quest_units_processed:
+                    try:
+                        page.goto(quest.url, wait_until="domcontentloaded", timeout=60000)
+                        page.wait_for_timeout(2500)
+                        quest_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
+                        q_state["percent_complete"] = parse_trailmix_progress(quest_body)
+                        q_state["status"] = "complete" if q_state["percent_complete"] >= 100 else "in_progress"
+                    except Exception as exc:
+                        print(f"[QUEST] Could not refresh progress for {quest.name}: {exc}", flush=True)
                 q_state["hands_on_remaining"] = hands_on_count
                 save_tracker(tracker)
                 page.screenshot(path=str(SCREENSHOTS_DIR / f"{quest.slug}.png"), full_page=False)

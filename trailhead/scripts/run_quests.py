@@ -187,21 +187,46 @@ def extract_incomplete_units(page, *, units_only: bool = False) -> list[dict[str
         return []
 
 
-def expand_to_units(page, item: dict[str, str]) -> list[dict[str, str]]:
-    if _is_unit_url(item["url"]):
+def _is_module_url(url: str) -> bool:
+    parts = [p for p in urlparse(url).path.split("/") if p]
+    if "learn" in parts:
+        idx = parts.index("learn")
+        tail = parts[idx + 1 :]
+        return len(tail) == 2 and tail[0] in {"modules", "projects"}
+    return False
+    
+
+def expand_to_units(page, item: dict[str, str], depth: int = 0) -> list[dict[str, str]]:
+    url = item["url"]
+    if "maintain-your-salesforce-certifications" in url or "/superbadges/" in url:
+        return []
+    if _is_unit_url(url):
         return [item]
+    if depth >= 2:
+        return []
     try:
-        page.goto(item["url"], wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_timeout(2500)
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(2000)
         children = extract_incomplete_units(page, units_only=True)
         if children:
             print(f"[MODULE] Expanded '{item['title']}' -> {len(children)} incomplete units", flush=True)
             return children
+        if "/trails/" in url:
+            mods = [
+                m for m in extract_incomplete_units(page, units_only=False)
+                if _is_module_url(m["url"]) and m["url"] != url
+            ]
+            print(f"[TRAIL] Expanded '{item['title']}' -> {len(mods)} incomplete modules", flush=True)
+            expanded: list[dict[str, str]] = []
+            for mod in mods[:8]:
+                expanded.extend(expand_to_units(page, mod, depth=depth + 1))
+                if len(expanded) >= 12:
+                    break
+            return expanded
     except Exception as exc:
-        print(f"[MODULE] Could not expand {item['url']}: {exc}", flush=True)
-    return [item]
-
-
+        print(f"[MODULE] Could not expand {url}: {exc}", flush=True)
+    return []
+    
 def build_assisted_guide(quest: Quest, unit_title: str, unit_type: str, unit_body: str) -> str:
     prompt = (
         f"You are creating concise study notes for a Salesforce Trailhead unit.\n"

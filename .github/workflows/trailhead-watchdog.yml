@@ -54,7 +54,7 @@ jobs:
       - name: Independent Trailhead Verify & Email via Resend
         if: always()
         env:
-          TRAILHEAD_EMAIL: ${{ secrets.TRAILHEAD_EMAIL || 'aman.data499@gmail.com' }}
+          TRAILHEAD_EMAIL: ${{ secrets.TRAILHEAD_EMAIL }}
           GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL }}

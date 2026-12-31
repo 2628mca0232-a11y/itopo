@@ -1,3 +1,5 @@
 __pycache__/
 *.py[cod]
 debug_*.png
+client_secret*.json
+token.json

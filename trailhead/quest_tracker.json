@@ -4,12 +4,12 @@
   "last_run_date": "2026-12-31",
   "last_run_mode": "auto_quiz",
   "last_status": "COMPLETED",
-  "units_completed_today": 40,
-  "total_units_completed": 40,
+  "units_completed_today": 50,
+  "total_units_completed": 50,
   "quests": {
     "get-started-with-agentforce-vibes": {
       "name": "Get Started with Agentforce Vibes Quest",
-      "percent_complete": 25,
+      "percent_complete": 0,
       "completed_units": 36,
       "total_units": 0,
       "hands_on_remaining": 0,
@@ -17,10 +17,10 @@
     },
     "agentblazer-champion-nov-26-jan-27": {
       "name": "Become an Agentblazer Champion",
-      "percent_complete": 25,
-      "completed_units": 4,
+      "percent_complete": 0,
+      "completed_units": 14,
       "total_units": 0,
-      "hands_on_remaining": 2,
+      "hands_on_remaining": 0,
       "status": "in_progress"
     },
     "agentblazer-legend-nov-26-jan-27": {
@@ -124,7 +124,17 @@
     "https://trailhead.salesforce.com/content/learn/modules/becoming-an-agentblazer-quick-look/embark-on-your-agentblazer-journey",
     "https://trailhead.salesforce.com/content/learn/modules/artificial-intelligence-fundamentals/get-started-with-artificial-intelligence",
     "https://trailhead.salesforce.com/content/learn/modules/generative-ai-basics/explore-the-capabilities-of-generative-ai",
-    "https://trailhead.salesforce.com/content/learn/modules/generative-ai-basics/understand-the-technology-ecosystem-of-generative-ai"
+    "https://trailhead.salesforce.com/content/learn/modules/generative-ai-basics/understand-the-technology-ecosystem-of-generative-ai",
+    "https://trailhead.salesforce.com/content/learn/modules/natural-language-processing-basics/get-to-know-natural-language-processing",
+    "https://trailhead.salesforce.com/content/learn/modules/natural-language-processing-basics/learn-about-natural-language-parsing",
+    "https://trailhead.salesforce.com/content/learn/modules/large-language-models/learn-the-basics-of-large-language-models",
+    "https://trailhead.salesforce.com/content/learn/modules/large-language-models/learn-how-salesforce-uses-large-language-models",
+    "https://trailhead.salesforce.com/content/learn/modules/ai-fluency-fundamentals/shift-your-perspective-on-ai",
+    "https://trailhead.salesforce.com/content/learn/modules/ai-fluency-fundamentals/apply-the-human-ai-collaboration-model",
+    "https://trailhead.salesforce.com/content/learn/modules/ai-fluency-fundamentals/strengthen-your-human-advantage",
+    "https://trailhead.salesforce.com/content/learn/modules/ai-fluency-fundamentals/amplify-your-impact-with-ai",
+    "https://trailhead.salesforce.com/content/learn/modules/data-fundamentals-for-ai/learn-about-data-and-ai",
+    "https://trailhead.salesforce.com/content/learn/modules/data-fundamentals-for-ai/understand-data-and-its-significance"
   ],
   "questions_solved_today": 0
 }

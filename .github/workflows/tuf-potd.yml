@@ -1,0 +1,138 @@
+name: Daily takeUforward POTD Automation
+
+on:
+  schedule:
+    - cron: '47 18 * * *' # 12:17 AM IST (~8:00 AM IST with GH delay - primary solve)
+    - cron: '47 22 * * *' # 4:17 AM IST (~12:00 PM IST with GH delay - midday retry)
+    - cron: '47 2 * * *'  # 8:17 AM IST (~4:00 PM IST with GH delay - afternoon retry)
+    - cron: '47 4 * * *'  # 10:17 AM IST (~6:00 PM IST with GH delay - evening retry #1)
+    - cron: '47 6 * * *'  # 12:17 PM IST (~8:00 PM IST with GH delay - evening retry #2)
+    - cron: '17 8 * * *'  # 1:47 PM IST (~9:30 PM IST with GH delay - final evening retry)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tuf-potd-daily
+  cancel-in-progress: false
+
+jobs:
+  solve-tuf-potd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Syntax check takeUforward scripts
+        working-directory: takeuforward
+        run: python -m py_compile scripts/*.py
+
+      - name: Precheck whether today's TUF POTD is already solved
+        id: precheck
+        working-directory: takeuforward
+        run: |
+          cp streak_tracker.json /tmp/before_tracker.json 2>/dev/null || echo '{}' > /tmp/before_tracker.json
+          python - <<'EOF'
+          import json, os
+          from datetime import datetime, timedelta, timezone
+          today_ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
+          done_today = False
+          if os.path.exists("streak_tracker.json"):
+              try:
+                  d = json.load(open("streak_tracker.json", encoding="utf-8"))
+                  done_today = d.get("last_solved_date") == today_ist
+              except Exception:
+                  pass
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"already_done={'true' if done_today else 'false'}\n")
+          print(f"Precheck: today_ist={today_ist}, done_today={done_today}")
+          EOF
+
+      - name: Install Playwright & Gmail deps
+        id: install-deps
+        if: steps.precheck.outputs.already_done != 'true'
+        run: |
+          pip install playwright google-api-python-client google-auth
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Start Built-in Ollama fallback if no Ollama Cloud/Host key is configured
+        if: steps.precheck.outputs.already_done != 'true'
+        env:
+          OLLAMA_HOST: ${{ secrets.OLLAMA_HOST }}
+          OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY || secrets.LLM_API_KEY }}
+          OLLAMA_MODEL: ${{ secrets.OLLAMA_MODEL }}
+        run: |
+          if [ -z "$OLLAMA_HOST" ] && [ -z "$OLLAMA_API_KEY" ]; then
+            MODEL="${OLLAMA_MODEL:-qwen2.5-coder:7b}"
+            curl -fsSL https://ollama.com/install.sh | sh
+            if ! ollama list > /dev/null 2>&1; then
+              nohup ollama serve > /tmp/ollama.log 2>&1 &
+              for i in $(seq 1 30); do
+                ollama list > /dev/null 2>&1 && break
+                sleep 1
+              done
+            fi
+            ollama pull "$MODEL"
+          fi
+
+      - name: Run Daily takeUforward POTD Bot
+        id: solver
+        if: steps.precheck.outputs.already_done != 'true'
+        working-directory: takeuforward
+        env:
+          TUF_EMAIL: ${{ secrets.TUF_EMAIL || 'aman.data499@gmail.com' }}
+          TUF_COOKIES: ${{ secrets.TUF_COOKIES }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
+          OLLAMA_HOST: ${{ secrets.OLLAMA_HOST }}
+          OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY || secrets.LLM_API_KEY }}
+          OLLAMA_MODEL: ${{ secrets.OLLAMA_MODEL }}
+        run: |
+          set -o pipefail
+          xvfb-run -a --server-args="-screen 0 1440x900x24" python -u scripts/run_tuf_potd.py 2>&1 | tee /tmp/tuf_solver.log
+
+      - name: Upload Debug Screenshots on Failure
+        if: failure() && steps.precheck.outputs.already_done != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tuf-debug-screenshots
+          path: takeuforward/debug_*.png
+          if-no-files-found: ignore
+
+      - name: Commit Updated Streak Tracker
+        if: always() && steps.precheck.outputs.already_done != 'true'
+        run: |
+          git config user.name "takeUforward POTD Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add takeuforward/streak_tracker.json takeuforward/solutions/ takeuforward/screenshots/ 2>/dev/null || true
+          if ! git diff --staged --quiet; then
+            git commit -m "Update takeUforward POTD streak tracker"
+            for i in 1 2 3; do
+              git pull --rebase --autostash && git push && break
+              sleep 5
+            done
+          fi
+
+      - name: Independent TUF Verify & Email via Resend
+        if: always() && steps.precheck.outputs.already_done != 'true' && steps.install-deps.outcome == 'success'
+        working-directory: takeuforward
+        env:
+          TUF_EMAIL: ${{ secrets.TUF_EMAIL || 'aman.data499@gmail.com' }}
+          TUF_COOKIES: ${{ secrets.TUF_COOKIES }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL || 'rajshekharverma286@gmail.com' }}
+          RUN_MODE: 'DAILY SOLVER'
+          NOTIFY_ONLY_IF_NOT_DONE: 'false'
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: xvfb-run -a --server-args="-screen 0 1440x900x24" python -u scripts/verify_and_notify.py

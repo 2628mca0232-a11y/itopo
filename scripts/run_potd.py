@@ -81,7 +81,7 @@ def check_llm_status() -> str:
         return f"Ollama unavailable ({e})"
 
 
-def ask_llm(prompt: str) -> str:
+def ask_llm(prompt: str, temperature: float = 0.15) -> str:
     base_url = os.getenv("LLM_BASE_URL", "").strip()
     api_key = os.getenv("LLM_API_KEY", "").strip()
     model = os.getenv("LLM_MODEL", "").strip() or DEFAULT_MODEL
@@ -92,7 +92,7 @@ def ask_llm(prompt: str) -> str:
         res = client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.15,
+            temperature=temperature,
         )
         return res.choices[0].message.content.strip()
 
@@ -100,7 +100,7 @@ def ask_llm(prompt: str) -> str:
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
-        "options": {"num_ctx": 8192, "temperature": 0.15},
+        "options": {"num_ctx": 8192, "temperature": temperature},
     }
     if "qwen3" in model.lower():
         body["think"] = False
@@ -947,17 +947,25 @@ def main():
                         print(f"[TEST] Attempt {attempt} failed: {last_err}", flush=True)
 
                     if attempt < max_local_attempts and not using_verified:
+                        retry_temps = (0.15, 0.35, 0.55, 0.65)
+                        retry_temp = retry_temps[min(attempt - 1, len(retry_temps) - 1)]
+                        rethink_note = (
+                            "Rethink the algorithm from scratch rather than repeating the same failing logic.\n\n"
+                            if attempt >= 2
+                            else ""
+                        )
                         fix_prompt = (
                             "Your Python 3 solution failed local validation. Carefully re-read the problem statement, "
                             "trace the failing input, fix the algorithm, and preserve the exact `class Solution` "
                             "and starter method signature. Return one complete, syntactically valid Python solution "
                             "in a single ```python``` code block.\n\n"
+                            f"{rethink_note}"
                             f"Problem:\n{problem_text[:3000]}{starter_section}\n\n"
                             f"Test Script:\n```python\n{test_code[:1800]}\n```\n\n"
                             f"Failure Output:\n{last_err}\n\n"
                             f"Current Solution:\n```python\n{solution_code}\n```"
                         )
-                        solution_code = extract_code_block(ask_llm(fix_prompt))
+                        solution_code = extract_code_block(ask_llm(fix_prompt, temperature=retry_temp))
                         sol_path.write_text(solution_code + "\n", encoding="utf-8")
 
                 if not local_ok:

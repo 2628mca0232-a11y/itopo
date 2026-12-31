@@ -7,6 +7,7 @@ import os
 import random
 import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -40,6 +41,12 @@ from trailhead_auth import (
     open_authenticated_session,
 )
 
+try:
+    from verify_and_notify import DEEP_TEXT_JS, _discover_profile_url, parse_profile_stats_text
+except Exception:
+    DEEP_TEXT_JS = ""
+    _discover_profile_url = None
+    parse_profile_stats_text = None
 HANDS_ON_MARKERS = (
     "hands-on challenge",
     "verify step to earn",
@@ -121,6 +128,27 @@ def load_tracker() -> dict:
 def save_tracker(tracker: dict) -> None:
     TRACKER_PATH.write_text(json.dumps(tracker, indent=2) + "\n", encoding="utf-8")
 
+
+def persist_verified_profile(page, tracker: dict) -> None:
+    if not (parse_profile_stats_text and _discover_profile_url and DEEP_TEXT_JS):
+        return
+    try:
+        page.goto("https://trailhead.salesforce.com/today", wait_until="domcontentloaded", timeout=45000)
+        page.wait_for_timeout(3500)
+        deep_txt = page.evaluate(DEEP_TEXT_JS) or ""
+        stats = parse_profile_stats_text(deep_txt) or {}
+        profile_url = _discover_profile_url(page)
+        existing = dict(tracker.get("verified_profile") or {})
+        for key in ("badges", "points", "trails", "rank"):
+            if stats.get(key) is not None:
+                existing[key] = stats[key]
+        if profile_url:
+            existing["profile_url"] = profile_url
+        existing["checked_at"] = datetime.now(UTC).isoformat()
+        tracker["verified_profile"] = existing
+        save_tracker(tracker)
+    except Exception as exc:
+        print(f"[PROFILE] Could not persist verified_profile: {exc}", flush=True)
 
 def write_summary(markdown_text: str) -> None:
     print(markdown_text, flush=True)
@@ -447,7 +475,8 @@ def write_todo_markdown(entries: list[str], today_ist_str: str) -> None:
 
 def main() -> None:
     SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
-
+    run_started_at = time.time()
+    max_run_seconds = int(os.getenv("MAX_RUN_SECONDS", "1920"))
     now_ist = datetime.now(IST)
     today_ist = now_ist.date()
     now_utc = datetime.now(UTC)
@@ -494,6 +523,7 @@ def main() -> None:
         browser = None
         try:
             browser, context, page = open_authenticated_session(p, email, prefer_saved_session=False)
+            persist_verified_profile(page, tracker)
             quests_to_run = active_quests(now_utc)
             tier_order = {"URGENT": 0, "JANUARY": 1, "LATER": 2}
             quests_map = tracker.get("quests", {})
@@ -505,7 +535,11 @@ def main() -> None:
             )
 
             for quest in quests_to_run:
-                if int(tracker.get("units_completed_today", 0)) >= daily_cap:
+               if (time.time() - run_started_at) >= max_run_seconds:
+                    print("[PACE] Reached graceful time budget; saving progress for verify and email.", flush=True)
+                    break
+                must_finish = (quest.priority_tier == "URGENT") or (int(quests_map.get(quest.slug, {}).get("completed_units", 0)) > 0)
+                if not must_finish and int(tracker.get("units_completed_today", 0)) >= daily_cap:
                     print(f"[PACE] Daily cap reached ({daily_cap} units); stopping batch.", flush=True)
                     break
 
@@ -534,10 +568,14 @@ def main() -> None:
                 quest_units_processed = False
 
                 for item in top_items:
-                    if int(tracker.get("units_completed_today", 0)) >= daily_cap:
+                   if (time.time() - run_started_at) >= max_run_seconds:
+                        break
+                    if (not must_finish) and (not quest_units_processed) and int(tracker.get("units_completed_today", 0)) >= daily_cap:
                         break
                     for unit in iter_item_units(page, item):
-                        if int(tracker.get("units_completed_today", 0)) >= daily_cap:
+                        if (time.time() - run_started_at) >= max_run_seconds:
+                            break
+                        if (not must_finish) and (not quest_units_processed) and int(tracker.get("units_completed_today", 0)) >= daily_cap:
                             break
                         if unit["url"] in processed_set:
                             continue
@@ -639,6 +677,7 @@ def main() -> None:
             if todo_entries:
                 write_todo_markdown(todo_entries, today_ist.isoformat())
             if browser is not None:
+                persist_verified_profile(page, tracker)
                 browser.close()
 
     summary = (

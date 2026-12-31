@@ -9,6 +9,7 @@ import re
 import sys
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -59,6 +60,7 @@ def load_tracker() -> dict:
         "last_status": "PENDING",
         "units_completed_today": 0,
         "total_units_completed": 0,
+        "processed_unit_urls": [],
         "quests": {},
     }
 
@@ -113,6 +115,30 @@ def extract_incomplete_units(page) -> list[dict[str, str]]:
         return items or []
     except Exception:
         return []
+
+
+def _is_unit_url(url: str) -> bool:
+    """Return True if a Trailhead /content/learn/ URL is a leaf unit (5+ path segments)."""
+    parts = [p for p in urlparse(url).path.split("/") if p]
+    try:
+        idx = parts.index("content")
+    except ValueError:
+        return False
+    return len(parts[idx:]) >= 5 and parts[idx + 1] == "learn"
+
+
+def expand_to_units(page, item: dict[str, str]) -> list[dict[str, str]]:
+    """Expand a module/project/trail container URL into its child leaf unit links."""
+    if _is_unit_url(item["url"]):
+        return [item]
+    try:
+        page.goto(item["url"], wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(2500)
+        children = extract_incomplete_units(page)
+        leaf_units = [child for child in children if _is_unit_url(child["url"])]
+        return leaf_units if leaf_units else [item]
+    except Exception:
+        return [item]
 
 
 def build_assisted_guide(quest: Quest, unit_title: str, unit_type: str, unit_body: str) -> str:
@@ -220,6 +246,7 @@ def main() -> None:
         tracker["units_completed_today"] = 0
         tracker["last_run_date"] = today_ist.isoformat()
     tracker["last_run_mode"] = mode
+    processed_urls = tracker.setdefault("processed_unit_urls", [])
 
     email = os.getenv("TRAILHEAD_EMAIL", TARGET_EMAIL).strip()
     llm_status = check_llm_status()
@@ -255,44 +282,52 @@ def main() -> None:
                 if pct >= 100:
                     continue
 
-                units = extract_incomplete_units(page)
+                raw_items = extract_incomplete_units(page)
                 hands_on_count = 0
 
-                for unit in units:
+                for item in raw_items:
                     if int(tracker.get("units_completed_today", 0)) >= daily_cap:
                         break
 
-                    page.goto(unit["url"], wait_until="domcontentloaded", timeout=60000)
-                    page.wait_for_timeout(random.randint(2500, 4000))
-                    check_onboarding_wall(page)
-                    if detect_captcha(page):
-                        raise CaptchaBlockedError(f"CAPTCHA encountered on unit {unit['title']}")
+                    for unit in expand_to_units(page, item):
+                        if int(tracker.get("units_completed_today", 0)) >= daily_cap:
+                            break
+                        if unit["url"] in processed_urls:
+                            continue
 
-                    unit_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
-                    unit_type = classify_unit_type(unit_body)
-                    if unit_type == "HANDS_ON_ORG":
-                        hands_on_count += 1
+                        page.goto(unit["url"], wait_until="domcontentloaded", timeout=60000)
+                        page.wait_for_timeout(random.randint(2500, 4000))
+                        check_onboarding_wall(page)
+                        if detect_captcha(page):
+                            raise CaptchaBlockedError(f"CAPTCHA encountered on unit {unit['title']}")
 
-                    if mode == "auto_quiz" and unit_type == "QUIZ":
-                        passed = attempt_auto_quiz(page, unit["title"], unit_body)
-                        if passed:
+                        unit_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
+                        unit_type = classify_unit_type(unit_body)
+                        if unit_type == "HANDS_ON_ORG":
+                            hands_on_count += 1
+
+                        if mode == "auto_quiz" and unit_type == "QUIZ":
+                            passed = attempt_auto_quiz(page, unit["title"], unit_body)
+                            if passed:
+                                tracker["units_completed_today"] = int(tracker.get("units_completed_today", 0)) + 1
+                                tracker["total_units_completed"] = int(tracker.get("total_units_completed", 0)) + 1
+                                q_state["completed_units"] = int(q_state.get("completed_units", 0)) + 1
+                                processed_urls.append(unit["url"])
+                                save_tracker(tracker)
+                                continue
+
+                        guide = build_assisted_guide(quest, unit["title"], unit_type, unit_body)
+                        todo_entries.append(
+                            f"## [{unit_type}] {unit['title']}\n"
+                            f"- **Quest:** {quest.name} ({quest.prize})\n"
+                            f"- **URL:** {unit['url']}\n\n{guide}"
+                        )
+                        if mode == "assisted":
                             tracker["units_completed_today"] = int(tracker.get("units_completed_today", 0)) + 1
                             tracker["total_units_completed"] = int(tracker.get("total_units_completed", 0)) + 1
                             q_state["completed_units"] = int(q_state.get("completed_units", 0)) + 1
+                            processed_urls.append(unit["url"])
                             save_tracker(tracker)
-                            continue
-
-                    guide = build_assisted_guide(quest, unit["title"], unit_type, unit_body)
-                    todo_entries.append(
-                        f"## [{unit_type}] {unit['title']}\n"
-                        f"- **Quest:** {quest.name} ({quest.prize})\n"
-                        f"- **URL:** {unit['url']}\n\n{guide}"
-                    )
-                    if mode == "assisted":
-                        tracker["units_completed_today"] = int(tracker.get("units_completed_today", 0)) + 1
-                        tracker["total_units_completed"] = int(tracker.get("total_units_completed", 0)) + 1
-                        q_state["completed_units"] = int(q_state.get("completed_units", 0)) + 1
-                        save_tracker(tracker)
 
                 q_state["hands_on_remaining"] = hands_on_count
                 save_tracker(tracker)
@@ -326,7 +361,8 @@ def main() -> None:
         finally:
             tracker["last_status"] = status_label
             save_tracker(tracker)
-            write_todo_markdown(todo_entries, today_ist.isoformat())
+            if todo_entries:
+                write_todo_markdown(todo_entries, today_ist.isoformat())
             if browser is not None:
                 browser.close()
 

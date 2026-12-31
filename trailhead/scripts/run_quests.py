@@ -535,7 +535,7 @@ def main() -> None:
             )
 
             for quest in quests_to_run:
-               if (time.time() - run_started_at) >= max_run_seconds:
+                if (time.time() - run_started_at) >= max_run_seconds:
                     print("[PACE] Reached graceful time budget; saving progress for verify and email.", flush=True)
                     break
                 must_finish = (quest.priority_tier == "URGENT") or (int(quests_map.get(quest.slug, {}).get("completed_units", 0)) > 0)
@@ -568,7 +568,7 @@ def main() -> None:
                 quest_units_processed = False
 
                 for item in top_items:
-                   if (time.time() - run_started_at) >= max_run_seconds:
+                    if (time.time() - run_started_at) >= max_run_seconds:
                         break
                     if (not must_finish) and (not quest_units_processed) and int(tracker.get("units_completed_today", 0)) >= daily_cap:
                         break

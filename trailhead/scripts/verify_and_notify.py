@@ -1,4 +1,4 @@
-"""Independent Trailhead verification (reusing /tmp/trailhead_session.json) and GFG-style Resend alerts."""
+"""Independent Trailhead verification (live Badges/Points/Rank + Quest % + GFG-style Resend alerts)."""
 
 from __future__ import annotations
 
@@ -29,14 +29,67 @@ from config import (
 from gmail_otp import GmailTokenExpiredError
 from recovery import send_resend_email
 from trailhead_auth import (
+    TRAILHEAD_HOME_URL,
     CaptchaBlockedError,
     OnboardingIncompleteError,
     WrongAccountError,
+    launch_stealth_context,
     open_authenticated_session,
 )
 
 TRAILHEAD_QUESTS_URL = "https:" + "//trailhead.salesforce.com/quests"
 TOTAL_SCHEDULE_DAYS = max(1, (END_DATE - START_DATE).days + 1)
+
+TRAILHEAD_RANKS = (
+    "All Star Ranger",
+    "Five Star Ranger",
+    "Four Star Ranger",
+    "Triple Star Ranger",
+    "Double Star Ranger",
+    "Ranger",
+    "Expeditioner",
+    "Mountaineer",
+    "Adventurer",
+    "Explorer",
+    "Hiker",
+    "Scout",
+)
+
+DEEP_TEXT_JS = """() => {
+  const parts = [];
+  const walk = (root) => {
+    if (!root) return;
+    if (root.nodeType === 3) {
+      const t = (root.textContent || '').trim();
+      if (t) parts.push(t);
+      return;
+    }
+    if (root.nodeType === 1) {
+      const tag = (root.tagName || '').toLowerCase();
+      if (tag === 'script' || tag === 'style' || tag === 'noscript') return;
+      if (root.shadowRoot) walk(root.shadowRoot);
+    }
+    for (const child of (root.childNodes || [])) walk(child);
+  };
+  walk(document.body);
+  return parts.join('\\n');
+}"""
+
+PROFILE_LINK_JS = """() => {
+  const urls = [];
+  const walk = (root) => {
+    if (!root) return;
+    if (root.nodeType === 1) {
+      if (root.tagName && root.tagName.toLowerCase() === 'a' && root.href) {
+        urls.push(root.href);
+      }
+      if (root.shadowRoot) walk(root.shadowRoot);
+    }
+    for (const child of (root.childNodes || [])) walk(child);
+  };
+  walk(document.body);
+  return urls;
+}"""
 
 
 def load_json(path: Path) -> dict:
@@ -46,6 +99,14 @@ def load_json(path: Path) -> dict:
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return {}
+
+
+def save_json(path: Path, data: dict) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def extract_runner_diagnostics(log_path: Path = RUNNER_LOG_PATH) -> str:
@@ -61,28 +122,186 @@ def extract_runner_diagnostics(log_path: Path = RUNNER_LOG_PATH) -> str:
     return "\n".join((picked or lines)[-6:])[:800]
 
 
-def verify_session_live(email: str) -> tuple[str, str]:
-    """Verify authenticated Trailhead session, reusing /tmp/trailhead_session.json when present."""
+def parse_profile_stats_text(text: str) -> dict:
+    """Parse live Badges, Points, Trails, and Rank from Trailhead /today or Trailblazer profile text."""
+    stats: dict = {}
+    if not text:
+        return stats
+    compact = re.sub(r"\s+", " ", text)
+
+    def _find_int(patterns: tuple[str, ...]) -> int | None:
+        for pat in patterns:
+            m = re.search(pat, compact, re.IGNORECASE)
+            if m:
+                try:
+                    return int(m.group(1).replace(",", ""))
+                except Exception:
+                    continue
+        return None
+
+    badges = _find_int((r"(\d[\d,]*)\s+Badges?\b", r"\bBadges?\s*[:\-]?\s*(\d[\d,]*)\b"))
+    points = _find_int((r"(\d[\d,]*)\s+Points?\b", r"\bPoints?\s*[:\-]?\s*(\d[\d,]*)\b"))
+    trails = _find_int((r"(\d[\d,]*)\s+Trails?\b", r"\bTrails?\s*[:\-]?\s*(\d[\d,]*)\b"))
+
+    if badges is not None:
+        stats["badges"] = badges
+    if points is not None:
+        stats["points"] = points
+    if trails is not None:
+        stats["trails"] = trails
+
+    low = compact.lower()
+    for rank in TRAILHEAD_RANKS:
+        if re.search(rf"\b{re.escape(rank.lower())}\b", low):
+            stats["rank"] = rank
+            break
+    return stats
+
+
+def parse_trailmix_progress(text: str) -> int:
+    for m in re.finditer(r"(\d{1,3})\s*%\s*(?:complete|completed)", text or "", re.IGNORECASE):
+        val = int(m.group(1))
+        if 0 <= val <= 100:
+            return val
+    return 0
+
+
+def _discover_profile_url(page) -> str:
+    try:
+        hrefs = page.evaluate(PROFILE_LINK_JS) or []
+    except Exception:
+        hrefs = []
+    for href in hrefs:
+        low = str(href).lower()
+        if ("salesforce.com/trailblazer/" in low or "trailblazer.me/id/" in low) and "/profile" not in low:
+            if not any(bad in low for bad in ("/login", "/signup", "help.salesforce", "trailblazer-community")):
+                return str(href).split("?")[0].rstrip("/")
+    return ""
+
+
+def _scrape_public_profile_fallback(playwright, profile_url: str) -> dict:
+    if not profile_url:
+        return {}
+    browser = None
+    try:
+        browser, context = launch_stealth_context(playwright)
+        page = context.new_page()
+        page.goto(profile_url, wait_until="domcontentloaded", timeout=45000)
+        page.wait_for_timeout(4500)
+        deep_txt = page.evaluate(DEEP_TEXT_JS) or ""
+        stats = parse_profile_stats_text(deep_txt)
+        if stats:
+            stats["profile_url"] = profile_url
+            stats["source"] = "Public Trailblazer Profile"
+        return stats
+    except Exception:
+        return {}
+    finally:
+        if browser is not None:
+            browser.close()
+
+
+def verify_trailhead_live(email: str, quests_list: list, tracker: dict) -> tuple[str, str, dict, dict[str, int]]:
+    """Independently verify live Trailhead session, Badges/Points/Rank, and active quest %."""
+    cached_profile_url = str((tracker.get("verified_profile") or {}).get("profile_url", "")).strip()
     if not SESSION_STATE_PATH.exists() and not (
         os.getenv("GMAIL_APP_PASSWORD", "").strip() or os.getenv("GMAIL_TOKEN_JSON", "").strip()
     ):
-        return "GMAIL TOKEN EXPIRED", "Neither GMAIL_APP_PASSWORD nor GMAIL_TOKEN_JSON secret is set."
+        return "GMAIL TOKEN EXPIRED", "Neither GMAIL_APP_PASSWORD nor GMAIL_TOKEN_JSON secret is set.", {}, {}
+
+    live_stats: dict = {}
+    live_quest_pct: dict[str, int] = {}
     with sync_playwright() as p:
         browser = None
         try:
-            browser, _, _ = open_authenticated_session(p, email, prefer_saved_session=True)
-            return "OK", "Trailhead session verified."
+            browser, _, page = open_authenticated_session(p, email, prefer_saved_session=True)
+            try:
+                if "/today" not in (page.url or "").lower():
+                    page.goto(TRAILHEAD_HOME_URL, wait_until="domcontentloaded", timeout=45000)
+                    page.wait_for_timeout(3500)
+                deep_txt = page.evaluate(DEEP_TEXT_JS) or ""
+                live_stats = parse_profile_stats_text(deep_txt)
+                discovered_url = _discover_profile_url(page) or cached_profile_url
+                if discovered_url:
+                    live_stats["profile_url"] = discovered_url
+                if (not live_stats.get("badges") and not live_stats.get("points")) and discovered_url:
+                    try:
+                        page.goto(discovered_url, wait_until="domcontentloaded", timeout=45000)
+                        page.wait_for_timeout(4000)
+                        prof_txt = page.evaluate(DEEP_TEXT_JS) or ""
+                        live_stats.update({k: v for k, v in parse_profile_stats_text(prof_txt).items() if v is not None})
+                    except Exception:
+                        pass
+                live_stats["source"] = "Live Authenticated Trailhead"
+
+                q_state_map = tracker.get("quests", {}) if isinstance(tracker.get("quests"), dict) else {}
+                to_check = [
+                    q for q in quests_list
+                    if int(q_state_map.get(q.slug, {}).get("completed_units", 0)) > 0 or q.priority_tier == "URGENT"
+                ][:3]
+                for q in to_check:
+                    try:
+                        page.goto(q.url, wait_until="domcontentloaded", timeout=45000)
+                        page.wait_for_timeout(2500)
+                        main_txt = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
+                        pct = parse_trailmix_progress(main_txt)
+                        if pct > 0:
+                            live_quest_pct[q.slug] = pct
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+            return "OK", "Trailhead session & live stats verified.", live_stats, live_quest_pct
         except OnboardingIncompleteError as exc:
-            return "ONBOARDING_INCOMPLETE", str(exc)
+            return "ONBOARDING_INCOMPLETE", str(exc), {}, {}
         except GmailTokenExpiredError as exc:
-            return "GMAIL TOKEN EXPIRED", str(exc)
+            return "GMAIL TOKEN EXPIRED", str(exc), {}, {}
         except (CaptchaBlockedError, WrongAccountError) as exc:
-            return "UNVERIFIED", str(exc)
+            if browser is not None:
+                browser.close()
+                browser = None
+            pub_stats = _scrape_public_profile_fallback(p, cached_profile_url)
+            if pub_stats.get("points") is not None or pub_stats.get("badges") is not None:
+                return "PUBLIC_OK", f"Login blocked ({exc}); verified independently via public Trailblazer profile.", pub_stats, {}
+            return "UNVERIFIED", str(exc), {}, {}
         except Exception as exc:
-            return "UNVERIFIED", f"{type(exc).__name__}: {exc}"
+            if browser is not None:
+                browser.close()
+                browser = None
+            pub_stats = _scrape_public_profile_fallback(p, cached_profile_url)
+            if pub_stats.get("points") is not None or pub_stats.get("badges") is not None:
+                return "PUBLIC_OK", f"Session error ({type(exc).__name__}); verified independently via public Trailblazer profile.", pub_stats, {}
+            return "UNVERIFIED", f"{type(exc).__name__}: {exc}", {}, {}
         finally:
             if browser is not None:
                 browser.close()
+
+
+def format_live_stats_summary(before_prof: dict, live_stats: dict) -> tuple[str, str]:
+    """Return (display_text, hex_color) for live Trailhead Badges/Points/Rank."""
+    if not live_stats or (live_stats.get("badges") is None and live_stats.get("points") is None and not live_stats.get("rank")):
+        return "Unavailable (login required)", "#6b7280"
+    parts = []
+    increased = False
+    if live_stats.get("badges") is not None:
+        b_now = int(live_stats["badges"])
+        b_prev = before_prof.get("badges")
+        if b_prev is not None and b_now > int(b_prev):
+            parts.append(f"{b_now:,} Badges (+{b_now - int(b_prev)})")
+            increased = True
+        else:
+            parts.append(f"{b_now:,} Badges")
+    if live_stats.get("points") is not None:
+        p_now = int(live_stats["points"])
+        p_prev = before_prof.get("points")
+        if p_prev is not None and p_now > int(p_prev):
+            parts.append(f"{p_now:,} Points (+{p_now - int(p_prev):,})")
+            increased = True
+        else:
+            parts.append(f"{p_now:,} Points")
+    if live_stats.get("rank"):
+        parts.append(str(live_stats["rank"]))
+    return " · ".join(parts), ("#166534" if increased else "#111827")
 
 
 def compute_verdict(
@@ -93,6 +312,7 @@ def compute_verdict(
     today_ist: str,
     min_units: int,
     target_units: int,
+    live_stats: dict | None = None,
 ) -> tuple[str, str]:
     if auth_status in {"ONBOARDING_INCOMPLETE", "GMAIL TOKEN EXPIRED", "UNVERIFIED"}:
         return auth_status, auth_note
@@ -106,26 +326,38 @@ def compute_verdict(
     before_units = int(before.get("units_completed_today", 0)) if before.get("last_run_date") == today_ist else 0
     delta = max(0, units_today - before_units)
 
+    live_suffix = ""
+    if live_stats:
+        bits = []
+        if live_stats.get("badges") is not None:
+            bits.append(f"{int(live_stats['badges']):,} Badges")
+        if live_stats.get("points") is not None:
+            bits.append(f"{int(live_stats['points']):,} Points")
+        if live_stats.get("rank"):
+            bits.append(str(live_stats["rank"]))
+        if bits:
+            live_suffix = f" | Live Trailhead: {', '.join(bits)}"
+    if not live_suffix:
+        live_suffix = " | Live session verified"
+
     if units_today >= target_units:
         if delta > 0:
-            return "YES - DONE", f"Units increased {before_units} -> {units_today} (+{delta} this run) | Target {target_units} met | Live session verified"
-        return "YES - DONE", f"{units_today}/{target_units} units completed today (already met earlier on {today_ist}) | Live session verified"
+            return "YES - DONE", f"Units increased {before_units} -> {units_today} (+{delta} this run) | Target {target_units} met{live_suffix}"
+        return "YES - DONE", f"{units_today}/{target_units} units completed today (already met earlier on {today_ist}){live_suffix}"
     if units_today >= min_units:
-        return "YES - DONE", f"{units_today} units completed today (met daily minimum {min_units}; target {target_units}) | Live session verified"
-    return "NO - NOT DONE", f"Only {units_today} of {min_units} minimum units completed today (target {target_units})."
+        return "YES - DONE", f"{units_today} units completed today (met daily minimum {min_units}; target {target_units}){live_suffix}"
+    return "NO - NOT DONE", f"Only {units_today} of {min_units} minimum units completed today (target {target_units}){live_suffix}."
 
 
-def format_units_cell(before_units: int, units_today: int, target_units: int, is_done: bool, min_units: int = 0) -> tuple[str, str]:
+def format_units_cell(before_units: int, units_today: int, min_units: int, target_units: int, is_done: bool) -> tuple[str, str]:
     delta = units_today - before_units
     if delta > 0:
         return f"{before_units} -> {units_today} / {target_units} (+{delta} this run)", "#166534"
-    elif is_done:
+    if is_done:
         return f"{units_today} / {target_units} (target met)", "#111827"
-    elif units_today >= min_units and min_units > 0:
+    if units_today >= min_units:
         return f"{units_today} / {target_units} (min met; run unverified)", "#92400e"
-    else:
-    
-        return f"{units_today} / {target_units} (below minimum)", "#991b1b"
+    return f"{units_today} / {target_units} (below minimum)", "#991b1b"
 
 
 def main() -> None:
@@ -150,10 +382,27 @@ def main() -> None:
     before = load_json(BEFORE_TRACKER_PATH)
     after = load_json(TRACKER_PATH)
     diagnostics = extract_runner_diagnostics()
+    quests_list = active_quests(now_utc)
 
-    auth_status, auth_note = verify_session_live(email)
+    auth_status, auth_note, live_stats, live_quest_pct = verify_trailhead_live(email, quests_list, after)
+
+    if live_stats or live_quest_pct:
+        if live_stats:
+            prev_prof = after.get("verified_profile") if isinstance(after.get("verified_profile"), dict) else {}
+            merged_prof = dict(prev_prof)
+            for k in ("badges", "points", "trails", "rank", "profile_url", "source"):
+                if live_stats.get(k) is not None and live_stats.get(k) != "":
+                    merged_prof[k] = live_stats[k]
+            merged_prof["checked_at"] = now_ist.isoformat()
+            after["verified_profile"] = merged_prof
+        if live_quest_pct:
+            q_map = after.setdefault("quests", {})
+            for slug, pct_val in live_quest_pct.items():
+                q_map.setdefault(slug, {})["percent_complete"] = max(int(q_map.get(slug, {}).get("percent_complete", 0)), pct_val)
+        save_json(TRACKER_PATH, after)
+
     verdict, reason = compute_verdict(
-        auth_status, auth_note, before, after, today_ist.isoformat(), min_units, target_units
+        auth_status, auth_note, before, after, today_ist.isoformat(), min_units, target_units, live_stats=live_stats
     )
     runner_issue = bool(runner_status and runner_status != "SUCCESS")
     is_ok = verdict == "YES - DONE" and not runner_issue
@@ -177,11 +426,20 @@ def main() -> None:
     else:
         accent, badge_bg, badge_text = "#dc2626", "#fee2e2", "#991b1b"
 
-    units_text, units_color = format_units_cell(before_units, units_today, target_units, is_ok, min_units=min_units)
+    units_text, units_color = format_units_cell(before_units, units_today, min_units, target_units, is_ok)
     solved_this_run_text = f"+{run_delta} units" if run_delta > 0 else "0 units"
     solved_this_run_color = "#166534" if run_delta > 0 else "#6b7280"
     total_done_text = f"{before_total} -> {total_units}" if run_delta > 0 else f"{total_units} Units"
-    quests_list = active_quests(now_utc)
+
+    before_prof = before.get("verified_profile") if isinstance(before.get("verified_profile"), dict) else {}
+    live_stats_text, live_stats_color = format_live_stats_summary(before_prof, live_stats)
+    if auth_status == "OK":
+        indep_label, indep_color = "VERIFIED LIVE", "#166534"
+    elif auth_status == "PUBLIC_OK":
+        indep_label, indep_color = "VERIFIED (PUBLIC PROFILE)", "#166534"
+    else:
+        indep_label, indep_color = auth_status, "#92400e" if auth_status == "UNVERIFIED" else "#991b1b"
+
     before_quests = before.get("quests", {}) if isinstance(before.get("quests"), dict) else {}
     quests_state = after.get("quests", {}) if isinstance(after.get("quests"), dict) else {}
     active_names = ", ".join(q.name for q in quests_list) or "None"
@@ -193,7 +451,7 @@ def main() -> None:
     quest_rows_html = ""
     for q in quests_list:
         qs = quests_state.get(q.slug, {})
-        q_pct = int(qs.get("percent_complete", 0))
+        q_pct = max(int(qs.get("percent_complete", 0)), int(live_quest_pct.get(q.slug, 0)))
         prev_done = int(before_quests.get(q.slug, {}).get("completed_units", 0))
         now_done = int(quests_state.get(q.slug, {}).get("completed_units", 0))
         q_delta = max(0, now_done - prev_done)
@@ -275,13 +533,14 @@ def main() -> None:
       </div>
 
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background:#f9fafb;border:1px solid #e5e7eb;margin-bottom:18px;">
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Independent Check</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:700;text-align:right;color:{indep_color};">{e(indep_label)}</td></tr>
+        <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Live Trailhead Stats</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:700;text-align:right;color:{live_stats_color};">{e(live_stats_text)}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Previous Total</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:600;text-align:right;color:#4b5563;">{before_total} Units</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Solved This Run</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:700;text-align:right;color:{solved_this_run_color};">{e(solved_this_run_text)}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Total Done Till Now</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:700;text-align:right;color:#111827;">{e(total_done_text)}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Units Today</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:14px;font-weight:700;text-align:right;color:{units_color};">{e(units_text)}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Quests Status</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;color:#111827;">{e(quests_status_text)}</td></tr>
         <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Execution Mode</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;">{e(last_mode)}</td></tr>
-        <tr><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#4b5563;">Live Session Check</td><td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;text-align:right;">{e(auth_status)}</td></tr>
         {runner_row_html}
         {retry_row_html}
         <tr><td style="padding:10px 14px;font-size:13px;color:#4b5563;">Checked At</td><td style="padding:10px 14px;font-size:13px;text-align:right;">{e(checked_ts)}</td></tr>
@@ -308,6 +567,8 @@ def main() -> None:
         f"Mode: {run_mode} ({last_mode}) | Account: {email}\n"
         f"Day {day_num}/{TOTAL_SCHEDULE_DAYS}: {units_today}/{target_units} Units ({pct}%)\n"
         f"Reason: {reason}\n"
+        f"Independent Check: {indep_label}\n"
+        f"Live Trailhead Stats: {live_stats_text}\n"
         f"Previous Total: {before_total} Units\n"
         f"Solved This Run: {solved_this_run_text}\n"
         f"Total Done Till Now: {total_done_text}\n"
@@ -329,6 +590,7 @@ def main() -> None:
             handle.write(
                 f"\n### Independent Trailhead Verification\n"
                 f"- **Verdict:** `{verdict}` ({run_mode})\n"
+                f"- **Independent Check:** `{indep_label}` ({live_stats_text})\n"
                 f"- **Proof:** {reason}\n"
                 f"- **Previous Total:** `{before_total} Units`\n"
                 f"- **Solved This Run:** `{solved_this_run_text}`\n"

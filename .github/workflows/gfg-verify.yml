@@ -2,8 +2,8 @@ name: Daily GFG POTD Watchdog Check
 
 on:
   schedule:
-    - cron: '17 5 * * *' # 10:47 AM IST independent verification check
-    - cron: '45 15 * * *' # 9:15 PM IST evening safety-net watchdog
+    - cron: '47 0 * * *' # 6:17 AM IST (lands ~2 PM IST with GH delay)
+    - cron: '47 5 * * *' # 11:17 AM IST (lands ~7 PM IST with GH delay, well before midnight)
   workflow_dispatch:
     inputs:
       force_email:

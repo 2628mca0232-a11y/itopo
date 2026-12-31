@@ -10,11 +10,11 @@ on:
       min_units:
         description: 'Minimum units target for today'
         type: string
-        default: '20'
+        default: '50'
       target_units:
         description: 'Daily units target cap'
         type: string
-        default: '40'
+        default: '60'
       mode:
         description: 'Execution mode (scheduled runs always use assisted)'
         type: choice
@@ -36,7 +36,7 @@ env:
 jobs:
   run-batch:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: trailhead
@@ -110,8 +110,8 @@ jobs:
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
           MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'assisted' }}
-          MIN_UNITS: ${{ inputs.min_units || '20' }}
-          TARGET_UNITS: ${{ inputs.target_units || '40' }}
+          MIN_UNITS: ${{ inputs.min_units || '50' }}
+          TARGET_UNITS: ${{ inputs.target_units || '60' }}
         run: |
           set -o pipefail
           xvfb-run -a --server-args="-screen 0 1440x900x24" python -u scripts/run_quests.py 2>&1 | tee /tmp/runner.log
@@ -145,8 +145,8 @@ jobs:
           GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL }}
-          MIN_UNITS: ${{ inputs.min_units || '20' }}
-          TARGET_UNITS: ${{ inputs.target_units || '40' }}
+          MIN_UNITS: ${{ inputs.min_units || '50' }}
+          TARGET_UNITS: ${{ inputs.target_units || '60' }}
           RUN_MODE: 'DAILY BATCH'
           NOTIFY_ONLY_IF_NOT_DONE: 'false'
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

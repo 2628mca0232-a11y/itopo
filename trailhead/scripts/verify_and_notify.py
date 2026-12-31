@@ -280,6 +280,16 @@ def verify_trailhead_live(email: str, quests_list: list, tracker: dict) -> tuple
 def format_live_stats_summary(before_prof: dict, live_stats: dict) -> tuple[str, str]:
     """Return (display_text, hex_color) for live Trailhead Badges/Points/Rank."""
     if not live_stats or (live_stats.get("badges") is None and live_stats.get("points") is None and not live_stats.get("rank")):
+        cached_parts = []
+        if before_prof:
+            if before_prof.get("badges") is not None:
+                cached_parts.append(f"{int(before_prof['badges']):,} Badges")
+            if before_prof.get("points") is not None:
+                cached_parts.append(f"{int(before_prof['points']):,} Points")
+            if before_prof.get("rank"):
+                cached_parts.append(str(before_prof["rank"]))
+        if cached_parts:
+            return "Last verified: " + " · ".join(cached_parts), "#4b5563"
         return "Unavailable (login required)", "#6b7280"
     parts = []
     increased = False

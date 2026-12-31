@@ -41,19 +41,47 @@ from trailhead_auth import (
 )
 
 HANDS_ON_MARKERS = (
-    "launch",
-    "trailhead playground",
     "hands-on challenge",
-    "verify step",
+    "verify step to earn",
     "check challenge to earn",
-    "create a playground",
+    "create a trailhead playground",
+    "launch your trailhead playground",
     "agentforce playground",
 )
+
+QUIZ_MARKERS = (
+    "check the quiz",
+    "quiz to earn",
+    "take the quiz",
+    "multiple-choice",
+)
+
+SHADOW_QUERY_HELPER = """
+function queryAllDeep(selector, root = document) {
+    const out = [];
+    const visit = (node) => {
+        if (!node) return;
+        try {
+            if (node.querySelectorAll) {
+                for (const el of node.querySelectorAll(selector)) out.push(el);
+            }
+            const all = node.querySelectorAll ? node.querySelectorAll('*') : [];
+            for (const el of all) {
+                if (el.shadowRoot) visit(el.shadowRoot);
+            }
+        } catch (e) {}
+    };
+    visit(root);
+    return out;
+}
+"""
 
 
 def load_tracker() -> dict:
     if TRACKER_PATH.exists():
-        return json.loads(TRACKER_PATH.read_text(encoding="utf-8"))
+        data = json.loads(TRACKER_PATH.read_text(encoding="utf-8"))
+        data.setdefault("processed_unit_urls", [])
+        return data
     return {
         "last_run_date": "",
         "last_run_mode": "assisted",
@@ -79,6 +107,8 @@ def write_summary(markdown_text: str) -> None:
 
 def classify_unit_type(unit_body: str) -> str:
     low = unit_body.lower()
+    if any(marker in low for marker in QUIZ_MARKERS):
+        return "QUIZ"
     if any(marker in low for marker in HANDS_ON_MARKERS):
         return "HANDS_ON_ORG"
     return "QUIZ"
@@ -91,54 +121,60 @@ def parse_trailmix_progress(page_text: str) -> int:
     return 0
 
 
-def extract_incomplete_units(page) -> list[dict[str, str]]:
-    """Extract incomplete unit links from a Trailhead trailmix or module page."""
+def _is_unit_url(url: str) -> bool:
+    parts = [p for p in urlparse(url).path.split("/") if p]
+    # e.g. /content/learn/modules/<mod>/<unit> (5 segments) or /en/content/learn/modules/<mod>/<unit> (6 segments)
+    if "learn" in parts:
+        idx = parts.index("learn")
+        tail = parts[idx + 1 :]
+        return len(tail) >= 3 and tail[0] in {"modules", "projects"}
+    return False
+
+
+def extract_incomplete_units(page, *, units_only: bool = False) -> list[dict[str, str]]:
+    """Extract incomplete Trailhead /content/learn/ links across normal DOM and Shadow DOM."""
     try:
         items = page.evaluate(
-            """() => {
-                const links = Array.from(document.querySelectorAll("a[href*='/content/learn/']"));
+            f"""() => {{
+                {SHADOW_QUERY_HELPER}
+                const links = queryAllDeep("a[href*='/content/learn/']");
                 const seen = new Set();
                 const out = [];
-                for (const a of links) {
-                    const href = a.href || '';
+                for (const a of links) {{
+                    const href = (a.href || '').split('#')[0].split('?')[0];
                     if (!href || seen.has(href)) continue;
-                    const text = (a.innerText || '').trim();
+                    const text = (a.innerText || a.textContent || '').trim();
                     if (!text || text.length < 3) continue;
-                    const cardText = ((a.closest('li, article, div') || a.parentElement)?.innerText || '').toLowerCase();
-                    if (cardText.includes('completed') || cardText.includes('100%')) continue;
+                    const container = a.closest('li, article, tr, [class*="item"], [class*="card"]') || a.parentElement;
+                    const cardText = ((container && container.innerText) || '').toLowerCase();
+                    if (cardText.includes('100%') || cardText.includes('completed')) continue;
                     seen.add(href);
-                    out.push({ title: text, url: href });
-                }
+                    out.push({{ title: text.slice(0, 120), url: href }});
+                }}
                 return out;
-            }"""
+            }}"""
         )
-        return items or []
+        items = items or []
+        if units_only:
+            return [it for it in items if _is_unit_url(it["url"])]
+        return items
     except Exception:
         return []
 
 
-def _is_unit_url(url: str) -> bool:
-    """Return True if a Trailhead /content/learn/ URL is a leaf unit (5+ path segments)."""
-    parts = [p for p in urlparse(url).path.split("/") if p]
-    try:
-        idx = parts.index("content")
-    except ValueError:
-        return False
-    return len(parts[idx:]) >= 5 and parts[idx + 1] == "learn"
-
-
 def expand_to_units(page, item: dict[str, str]) -> list[dict[str, str]]:
-    """Expand a module/project/trail container URL into its child leaf unit links."""
     if _is_unit_url(item["url"]):
         return [item]
     try:
         page.goto(item["url"], wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(2500)
-        children = extract_incomplete_units(page)
-        leaf_units = [child for child in children if _is_unit_url(child["url"])]
-        return leaf_units if leaf_units else [item]
-    except Exception:
-        return [item]
+        children = extract_incomplete_units(page, units_only=True)
+        if children:
+            print(f"[MODULE] Expanded '{item['title']}' -> {len(children)} incomplete units", flush=True)
+            return children
+    except Exception as exc:
+        print(f"[MODULE] Could not expand {item['url']}: {exc}", flush=True)
+    return [item]
 
 
 def build_assisted_guide(quest: Quest, unit_title: str, unit_type: str, unit_body: str) -> str:
@@ -146,10 +182,10 @@ def build_assisted_guide(quest: Quest, unit_title: str, unit_type: str, unit_bod
         f"You are creating concise study notes for a Salesforce Trailhead unit.\n"
         f"Quest: {quest.name} (Prize: {quest.prize})\n"
         f"Unit: {unit_title} | Type: {unit_type}\n"
-        "If Type is HANDS_ON_ORG, write a numbered Playground step-by-step checklist (max 8 bullets).\n"
-        "If Type is QUIZ, write 4-6 high-signal key facts to answer the unit quiz accurately.\n"
+        "If Type is HANDS_ON_ORG, write a numbered Playground step-by-step checklist (max 6 bullets).\n"
+        "If Type is QUIZ, write 4 concise key facts to answer the unit quiz accurately.\n"
         "Keep it crisp and factual based only on the unit text below.\n\n"
-        f"Unit Content:\n{unit_body[:4000]}"
+        f"Unit Content:\n{unit_body[:3500]}"
     )
     try:
         return ask_llm(prompt)
@@ -157,54 +193,154 @@ def build_assisted_guide(quest: Quest, unit_title: str, unit_type: str, unit_bod
         return f"- LLM note generation unavailable ({exc}); review unit directly."
 
 
+def extract_quiz_questions(page) -> list[dict]:
+    """Extract Trailhead quiz questions and radio/option labels across Shadow DOM."""
+    return page.evaluate(
+        f"""() => {{
+            {SHADOW_QUERY_HELPER}
+            let blocks = queryAllDeep("fieldset, .challenge-question, [data-test='quiz-question'], [class*='quiz-question'], [class*='Question']");
+            if (!blocks.length) {{
+                // Fallback: group radio inputs by name
+                const radios = queryAllDeep("input[type='radio']");
+                const byName = new Map();
+                for (const r of radios) {{
+                    const key = r.name || 'q0';
+                    if (!byName.has(key)) byName.set(key, []);
+                    byName.get(key).push(r);
+                }}
+                const out = [];
+                let idx = 0;
+                for (const [name, list] of byName.entries()) {{
+                    const parent = list[0].closest('div, section, form') || list[0].parentElement;
+                    const opts = list.map((r) => {{
+                        const lbl = (r.closest('label') || (r.id && r.getRootNode().querySelector(`label[for="${{r.id}}"]`)) || r.parentElement);
+                        return ((lbl && lbl.innerText) || r.value || '').trim();
+                    }});
+                    out.push({{ index: idx++, name, prompt: ((parent && parent.innerText) || '').trim().slice(0, 600), options: opts }});
+                }}
+                return out;
+            }}
+            return blocks.map((b, idx) => {{
+                const labels = Array.from(b.querySelectorAll('label'));
+                const opts = labels.map(l => (l.innerText || l.textContent || '').trim()).filter(Boolean);
+                return {{
+                    index: idx,
+                    prompt: (b.innerText || b.textContent || '').trim().slice(0, 600),
+                    options: opts
+                }};
+            }}).filter(q => q.options.length > 0);
+        }}"""
+    ) or []
+
+
+def select_and_submit_quiz(page, indices: list[int]) -> tuple[bool, str]:
+    """Select chosen 0-based options across Shadow DOM and click Check the Quiz."""
+    selected = page.evaluate(
+        f"""(indices) => {{
+            {SHADOW_QUERY_HELPER}
+            let blocks = queryAllDeep("fieldset, .challenge-question, [data-test='quiz-question'], [class*='quiz-question'], [class*='Question']")
+                .filter(b => b.querySelectorAll('label, input[type="radio"]').length > 0);
+            let clicked = 0;
+            if (blocks.length) {{
+                for (let i = 0; i < indices.length && i < blocks.length; i++) {{
+                    const optIdx = Number(indices[i]);
+                    const labels = Array.from(blocks[i].querySelectorAll('label'));
+                    const radios = Array.from(blocks[i].querySelectorAll('input[type="radio"]'));
+                    if (optIdx >= 0 && optIdx < labels.length) {{
+                        labels[optIdx].click();
+                        clicked++;
+                    }} else if (optIdx >= 0 && optIdx < radios.length) {{
+                        radios[optIdx].click();
+                        clicked++;
+                    }}
+                }}
+            }} else {{
+                const radios = queryAllDeep("input[type='radio']");
+                const byName = new Map();
+                for (const r of radios) {{
+                    const key = r.name || 'q0';
+                    if (!byName.has(key)) byName.set(key, []);
+                    byName.get(key).push(r);
+                }}
+                const groups = Array.from(byName.values());
+                for (let i = 0; i < indices.length && i < groups.length; i++) {{
+                    const optIdx = Number(indices[i]);
+                    if (optIdx >= 0 && optIdx < groups[i].length) {{
+                        groups[i][optIdx].click();
+                        clicked++;
+                    }}
+                }}
+            }}
+            return clicked;
+        }}""",
+        indices,
+    )
+    if not selected:
+        return False, "no options clicked"
+
+    page.wait_for_timeout(random.randint(700, 1300))
+
+    clicked_submit = page.evaluate(
+        f"""() => {{
+            {SHADOW_QUERY_HELPER}
+            const btns = queryAllDeep("button, input[type='submit']");
+            for (const b of btns) {{
+                const txt = (b.innerText || b.value || '').trim().toLowerCase();
+                if (txt.includes('check the quiz') || txt.includes('quiz to earn') || txt === 'submit' || txt.includes('check quiz')) {{
+                    b.scrollIntoView({{ block: 'center' }});
+                    b.click();
+                    return txt;
+                }}
+            }}
+            return '';
+        }}"""
+    )
+    if not clicked_submit:
+        return False, "submit button not found"
+
+    page.wait_for_timeout(random.randint(3500, 5000))
+    body = page.inner_text("body").lower()
+    if any(ok in body for ok in ("+100 points", "+50 points", "+25 points", "quiz passed", "woohoo", "you've completed", "completed this unit", "tackle the next unit")):
+        return True, f"passed via '{clicked_submit}'"
+    return False, f"submitted '{clicked_submit}' but not marked passed yet"
+
+
 def attempt_auto_quiz(page, unit_title: str, unit_body: str) -> bool:
-    """Opt-in auto_quiz mode: aborts immediately on CAPTCHA or hands-on walls."""
+    """Opt-in auto_quiz mode: solves multiple-choice quizzes across Shadow DOM with up to 2 attempts."""
     if detect_captcha(page):
         raise CaptchaBlockedError("CAPTCHA detected during auto_quiz.")
-    if classify_unit_type(unit_body) == "HANDS_ON_ORG":
-        return False
 
-    questions = page.evaluate(
-        """() => {
-            const blocks = Array.from(document.querySelectorAll('fieldset, .challenge-question, [data-test="quiz-question"]'));
-            return blocks.map((b, idx) => ({
-                index: idx,
-                prompt: (b.innerText || '').trim().slice(0, 600),
-                options: Array.from(b.querySelectorAll('label')).map(l => (l.innerText || '').trim()).filter(Boolean)
-            })).filter(q => q.options.length > 0);
-        }"""
-    )
+    # Scroll down to ensure quiz component hydrates
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    page.wait_for_timeout(1500)
+
+    questions = extract_quiz_questions(page)
     if not questions:
+        print(f"[QUIZ] No quiz questions found on '{unit_title}'", flush=True)
         return False
 
-    llm_prompt = (
-        "Answer these Salesforce Trailhead multiple-choice questions strictly from the unit text. "
-        "Return ONLY a JSON array of 0-based option indices (one integer per question).\n\n"
-        f"Unit: {unit_title}\nText:\n{unit_body[:3500]}\n\n"
-        f"Questions:\n{json.dumps(questions, ensure_ascii=False)}"
-    )
-    raw = ask_llm(llm_prompt)
-    match = re.search(r"\[[\d,\s]+\]", raw)
-    if not match:
-        return False
-    indices = json.loads(match.group(0))
+    print(f"[QUIZ] Found {len(questions)} questions on '{unit_title}'", flush=True)
+    prev_note = ""
+    for attempt in range(1, 3):
+        llm_prompt = (
+            "Answer these Salesforce Trailhead multiple-choice questions strictly using the unit text below. "
+            "Return ONLY a JSON array of 0-based integer option indices (one integer per question, e.g. [1, 0, 2]).\n"
+            f"{prev_note}\n"
+            f"Unit: {unit_title}\nText:\n{unit_body[:4500]}\n\n"
+            f"Questions:\n{json.dumps(questions, ensure_ascii=False)}"
+        )
+        raw = ask_llm(llm_prompt)
+        match = re.search(r"\[[\d,\s]+\]", raw)
+        if not match:
+            print(f"[QUIZ] Attempt {attempt}: could not parse LLM JSON from: {raw[:120]}", flush=True)
+            continue
+        indices = json.loads(match.group(0))
+        ok, detail = select_and_submit_quiz(page, indices)
+        print(f"[QUIZ] Attempt {attempt}: answers={indices} -> {detail}", flush=True)
+        if ok:
+            return True
+        prev_note = f"Previous answer array {indices} was incorrect; re-check each option carefully against the unit text."
 
-    fieldsets = page.locator("fieldset, .challenge-question, [data-test='quiz-question']")
-    for q_idx, opt_idx in enumerate(indices):
-        if q_idx >= fieldsets.count():
-            break
-        labels = fieldsets.nth(q_idx).locator("label")
-        if 0 <= int(opt_idx) < labels.count():
-            labels.nth(int(opt_idx)).click(timeout=5000)
-            page.wait_for_timeout(random.randint(600, 1400))
-
-    for sel in ("button:has-text('Check the Quiz')", "button:has-text('Submit')", "button:has-text('Verify')"):
-        btn = page.locator(sel).first
-        if btn.count() > 0 and btn.is_visible():
-            btn.click(timeout=8000)
-            page.wait_for_timeout(random.randint(3500, 5500))
-            body = page.inner_text("body").lower()
-            return any(ok in body for ok in ("+100 points", "+50 points", "+25 points", "quiz passed", "woohoo", "completed"))
     return False
 
 
@@ -240,24 +376,27 @@ def main() -> None:
 
     min_units = int(os.getenv("MIN_UNITS", str(DAILY_MIN_UNITS)))
     base_target = int(os.getenv("TARGET_UNITS", str(DAILY_TARGET_UNITS)))
-    daily_cap = compute_daily_cap(tracker, now_utc, base_target=base_target)
+    daily_cap = base_target if mode == "auto_quiz" else compute_daily_cap(tracker, now_utc, base_target=base_target)
 
     if tracker.get("last_run_date") != today_ist.isoformat():
         tracker["units_completed_today"] = 0
         tracker["last_run_date"] = today_ist.isoformat()
     tracker["last_run_mode"] = mode
-    processed_urls = tracker.setdefault("processed_unit_urls", [])
 
     email = os.getenv("TRAILHEAD_EMAIL", TARGET_EMAIL).strip()
     llm_status = check_llm_status()
     todo_entries: list[str] = []
     status_label = "COMPLETED"
+    processed_urls: list[str] = tracker.setdefault("processed_unit_urls", [])
+    processed_set = set(processed_urls)
+
+    print(f"[START] mode={mode} min_units={min_units} daily_cap={daily_cap} llm={llm_status}", flush=True)
 
     if not (os.getenv("GMAIL_APP_PASSWORD", "").strip() or os.getenv("GMAIL_TOKEN_JSON", "").strip()):
         tracker["last_status"] = "GMAIL_TOKEN_EXPIRED"
         tracker["last_error"] = "Neither GMAIL_APP_PASSWORD nor GMAIL_TOKEN_JSON secret is set."
         save_tracker(tracker)
-        print("[ERROR] GMAIL_TOKEN_EXPIRED: Neither GMAIL_APP_PASSWORD nor GMAIL_TOKEN_JSON secret is set.")
+        print("[ERROR] GMAIL_TOKEN_EXPIRED: Neither GMAIL_APP_PASSWORD nor GMAIL_TOKEN_JSON secret is set.", flush=True)
         sys.exit(3)
 
     with sync_playwright() as p:
@@ -273,7 +412,7 @@ def main() -> None:
 
                 print(f"[QUEST] Visiting {quest.name} ({quest.priority_tier}) -> {quest.url}", flush=True)
                 page.goto(quest.url, wait_until="domcontentloaded", timeout=60000)
-                page.wait_for_timeout(3500)
+                page.wait_for_timeout(4000)
                 check_onboarding_wall(page)
                 if detect_captcha(page):
                     raise CaptchaBlockedError(f"CAPTCHA encountered on quest {quest.slug}")
@@ -287,31 +426,45 @@ def main() -> None:
                 save_tracker(tracker)
 
                 if pct >= 100:
+                    print(f"[QUEST] {quest.name} already 100% complete.", flush=True)
                     continue
 
-                raw_items = extract_incomplete_units(page)
+                top_items = extract_incomplete_units(page, units_only=False)
+                print(f"[QUEST] {quest.name}: {pct}% complete, {len(top_items)} incomplete items found", flush=True)
                 hands_on_count = 0
 
-                for item in raw_items:
+                for item in top_items:
                     if int(tracker.get("units_completed_today", 0)) >= daily_cap:
                         break
+                    units = expand_to_units(page, item)
 
-                    for unit in expand_to_units(page, item):
+                    for unit in units:
                         if int(tracker.get("units_completed_today", 0)) >= daily_cap:
                             break
-                        if unit["url"] in processed_urls:
+                        if unit["url"] in processed_set:
                             continue
 
                         page.goto(unit["url"], wait_until="domcontentloaded", timeout=60000)
-                        page.wait_for_timeout(random.randint(2500, 4000))
+                        page.wait_for_timeout(random.randint(2000, 3500))
                         check_onboarding_wall(page)
                         if detect_captcha(page):
                             raise CaptchaBlockedError(f"CAPTCHA encountered on unit {unit['title']}")
 
                         unit_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
                         unit_type = classify_unit_type(unit_body)
+                        done_now = int(tracker.get("units_completed_today", 0))
+                        print(f"[UNIT {done_now + 1}/{daily_cap}] [{unit_type}] {unit['title']} -> {unit['url']}", flush=True)
+
                         if unit_type == "HANDS_ON_ORG":
                             hands_on_count += 1
+                            if mode == "auto_quiz":
+                                todo_entries.append(
+                                    f"## [HANDS_ON_ORG] {unit['title']}\n- **Quest:** {quest.name}\n- **URL:** {unit['url']}\n- Complete manually in Trailhead Playground."
+                                )
+                                processed_urls.append(unit["url"])
+                                processed_set.add(unit["url"])
+                                save_tracker(tracker)
+                                continue
 
                         if mode == "auto_quiz" and unit_type == "QUIZ":
                             passed = attempt_auto_quiz(page, unit["title"], unit_body)
@@ -320,8 +473,14 @@ def main() -> None:
                                 tracker["total_units_completed"] = int(tracker.get("total_units_completed", 0)) + 1
                                 q_state["completed_units"] = int(q_state.get("completed_units", 0)) + 1
                                 processed_urls.append(unit["url"])
+                                processed_set.add(unit["url"])
                                 save_tracker(tracker)
+                                print(f"[SOLVED] Total solved today: {tracker['units_completed_today']}/{daily_cap}", flush=True)
                                 continue
+                            todo_entries.append(
+                                f"## [QUIZ_REVIEW] {unit['title']}\n- **Quest:** {quest.name}\n- **URL:** {unit['url']}\n- Auto-quiz did not confirm pass; review manually."
+                            )
+                            continue
 
                         guide = build_assisted_guide(quest, unit["title"], unit_type, unit_body)
                         todo_entries.append(
@@ -334,6 +493,7 @@ def main() -> None:
                             tracker["total_units_completed"] = int(tracker.get("total_units_completed", 0)) + 1
                             q_state["completed_units"] = int(q_state.get("completed_units", 0)) + 1
                             processed_urls.append(unit["url"])
+                            processed_set.add(unit["url"])
                             save_tracker(tracker)
 
                 q_state["hands_on_remaining"] = hands_on_count

@@ -8,7 +8,7 @@ import random
 import re
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -230,6 +230,60 @@ def click_trailmix_mark_complete(page) -> int:
     except Exception:
         return 0
 
+
+def discover_live_quests(page, known_quests: list[Quest], now_utc: datetime) -> list[Quest]:
+    """Auto-discover newly published Trailblazer Quests/Trailmixes from /quests."""
+    known_urls = {q.url.rstrip("/").lower() for q in known_quests}
+    known_slugs = {q.slug.lower() for q in known_quests}
+    discovered: list[Quest] = []
+    try:
+        page.goto("https://trailhead.salesforce.com/quests", wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(3500)
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        page.wait_for_timeout(1500)
+        links = page.evaluate(
+            f"""() => {{
+                {SHADOW_QUERY_HELPER}
+                const out = [];
+                const seen = new Set();
+                for (const a of queryAllDeep("a[href*='/trailmixes/']")) {{
+                    const href = (a.href || '').split('#')[0].split('?')[0].replace(/\\/+$/, '');
+                    if (!href || seen.has(href)) continue;
+                    const text = (a.innerText || a.textContent || '').trim().replace(/\\s+/g, ' ');
+                    seen.add(href);
+                    out.push({{ title: text.slice(0, 120), url: href }});
+                }}
+                return out;
+            }}"""
+        ) or []
+        for item in links:
+            href = (item.get("url") or "").rstrip("/")
+            if not href or href.lower() in known_urls:
+                continue
+            slug = href.rstrip("/").split("/")[-1].lower()
+            if not slug or slug in known_slugs:
+                continue
+            title = (item.get("title") or "").strip()
+            if not title or title.lower() in {"learn more", "start now", "get started", "view quest"}:
+                title = slug.replace("-", " ").title()
+            known_urls.add(href.lower())
+            known_slugs.add(slug)
+            discovered.append(
+                Quest(
+                    slug=slug,
+                    name=title,
+                    prize="Auto-discovered Trailblazer Quest",
+                    points=0,
+                    deadline_utc=now_utc + timedelta(days=30),
+                    url=href,
+                    priority_tier="LATER",
+                )
+            )
+        if discovered:
+            print(f"[DISCOVER] Auto-discovered {len(discovered)} new quest(s) from /quests: {[q.slug for q in discovered]}", flush=True)
+    except Exception as exc:
+        print(f"[DISCOVER] Could not scan /quests: {exc}", flush=True)
+    return discovered
 
 def _is_unit_url(url: str) -> bool:
     parts = [p for p in urlparse(url).path.split("/") if p]
@@ -565,7 +619,9 @@ def main() -> None:
     mode = os.getenv("MODE", "assisted").strip().lower()
     if mode not in VALID_MODES:
         mode = "assisted"
-
+    if os.getenv("GITHUB_EVENT_NAME", "").strip().lower() == "schedule":
+        mode = "auto_quiz"
+        
     min_units = int(os.getenv("MIN_UNITS", str(DAILY_MIN_UNITS)))
     base_target = int(os.getenv("TARGET_UNITS", str(DAILY_TARGET_UNITS)))
     daily_cap = base_target if mode == "auto_quiz" else compute_daily_cap(tracker, now_utc, base_target=base_target)
@@ -599,6 +655,10 @@ def main() -> None:
             browser, context, page = open_authenticated_session(p, email, prefer_saved_session=False)
             persist_verified_profile(page, tracker)
             quests_to_run = active_quests(now_utc)
+            from config import QUESTS as ALL_CONFIG_QUESTS
+            new_live_quests = discover_live_quests(page, list(ALL_CONFIG_QUESTS), now_utc)
+            quests_to_run.extend(new_live_quests)
+            
             tier_order = {"URGENT": 0, "JANUARY": 1, "LATER": 2}
             quests_map = tracker.get("quests", {})
             quests_to_run.sort(

@@ -4,8 +4,8 @@
   "last_run_date": "2027-01-01",
   "last_run_mode": "auto_quiz",
   "last_status": "COMPLETED",
-  "units_completed_today": 40,
-  "total_units_completed": 193,
+  "units_completed_today": 42,
+  "total_units_completed": 195,
   "quests": {
     "get-started-with-agentforce-vibes": {
       "name": "Get Started with Agentforce Vibes Quest",
@@ -34,7 +34,7 @@
     "get-started-as-a-datablazer": {
       "name": "Get Started as a Datablazer Quest",
       "percent_complete": 0,
-      "completed_units": 0,
+      "completed_units": 2,
       "total_units": 0,
       "hands_on_remaining": 0,
       "status": "in_progress"
@@ -44,7 +44,7 @@
       "percent_complete": 0,
       "completed_units": 66,
       "total_units": 0,
-      "hands_on_remaining": 25,
+      "hands_on_remaining": 1,
       "status": "in_progress"
     },
     "super-quest-agentforce-service-agents": {
@@ -60,7 +60,7 @@
       "percent_complete": 0,
       "completed_units": 13,
       "total_units": 0,
-      "hands_on_remaining": 2,
+      "hands_on_remaining": 0,
       "status": "in_progress"
     }
   },
@@ -85,14 +85,19 @@
     "https://trailhead.salesforce.com/content/learn/modules/slack-ai/integrate-ai-agents-with-slack",
     "https://trailhead.salesforce.com/content/learn/modules/the-trailblazer-community-in-slack/meet-the-reimagined-trailblazer-community",
     "https://trailhead.salesforce.com/content/learn/modules/slack-basics/start-conversations-and-collaborate-in-channels",
-    "https://trailhead.salesforce.com/content/learn/modules/slack-basics/find-information-and-keep-work-organized"
+    "https://trailhead.salesforce.com/content/learn/modules/slack-basics/find-information-and-keep-work-organized",
+    "https://trailhead.salesforce.com/content/learn/modules/salesforce-genie-quick-look/get-to-know-salesforce-genie",
+    "https://trailhead.salesforce.com/content/learn/modules/salesforce-genie-quick-look/discover-data-360-use-cases"
   ],
   "assisted_unit_urls": [],
   "questions_solved_today": 0,
   "verified_profile": {
-    "badges": 12,
-    "points": 5750,
+    "badges": 13,
+    "points": 5950,
     "rank": "Adventurer",
-    "checked_at": "2027-01-01T05:59:43.977262+00:00"
-  }
+    "checked_at": "2027-01-01T06:45:56.664308+00:00"
+  },
+  "hands_on_unit_urls": [
+    "https://trailhead.salesforce.com/content/learn/modules/headless-360-use-a-conversation-to-build-an-agent/build-an-agent-through-conversation"
+  ]
 }

@@ -9,7 +9,6 @@ import re
 import sys
 import time
 from datetime import datetime, timedelta
-from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
@@ -19,13 +18,12 @@ from config import (
     DAILY_TARGET_UNITS,
     END_DATE,
     IST,
-    SCREENSHOTS_DIR,
     TARGET_EMAIL,
     TODO_HANDS_ON_PATH,
     TRACKER_PATH,
     UTC,
     VALID_MODES,
-    Quest,
+    Quest, QUESTS,
     active_quests,
     all_active_quests_complete,
     compute_daily_cap,
@@ -602,7 +600,6 @@ def write_todo_markdown(entries: list[str], today_ist_str: str) -> None:
 
 
 def main() -> None:
-    SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
     run_started_at = time.time()
     max_run_seconds = int(os.getenv("MAX_RUN_SECONDS", "1920"))
     now_ist = datetime.now(IST)
@@ -655,10 +652,8 @@ def main() -> None:
         browser = None
         try:
             browser, context, page = open_authenticated_session(p, email, prefer_saved_session=False)
-            persist_verified_profile(page, tracker)
             quests_to_run = active_quests(now_utc)
-            from config import QUESTS as ALL_CONFIG_QUESTS
-            new_live_quests = discover_live_quests(page, list(ALL_CONFIG_QUESTS), now_utc)
+            new_live_quests = discover_live_quests(page, list(QUESTS), now_utc)
             quests_to_run.extend(new_live_quests)
             
             tier_order = {"URGENT": 0, "JANUARY": 1, "LATER": 2}
@@ -792,7 +787,6 @@ def main() -> None:
                         print(f"[QUEST] Could not refresh progress for {quest.name}: {exc}", flush=True)
                 q_state["hands_on_remaining"] = hands_on_count
                 save_tracker(tracker)
-                page.screenshot(path=str(SCREENSHOTS_DIR / f"{quest.slug}.png"), full_page=False)
 
         except OnboardingIncompleteError as exc:
             status_label = "ONBOARDING_INCOMPLETE"

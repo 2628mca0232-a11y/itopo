@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import random
 import time
 from pathlib import Path
 
@@ -27,6 +28,15 @@ class WrongAccountError(RuntimeError):
 class CaptchaBlockedError(RuntimeError):
     """Raised when CAPTCHA / bot challenge blocks automated login."""
 
+CHROME_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def _human_pause(page, min_ms: int = 350, max_ms: int = 900) -> None:
+    page.wait_for_timeout(random.randint(min_ms, max_ms))
+
 
 def launch_stealth_context(playwright, *, storage_state: Path | None = None):
     browser = playwright.chromium.launch(
@@ -34,15 +44,22 @@ def launch_stealth_context(playwright, *, storage_state: Path | None = None):
         args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
     )
     ctx_kwargs: dict = {
+        "user_agent": CHROME_USER_AGENT,
         "viewport": {"width": 1440, "height": 900},
         "locale": "en-IN",
         "timezone_id": "Asia/Kolkata",
+        "extra_http_headers": {
+            "Accept-Language": "en-IN,en-US;q=0.9,en;q=0.8",
+        },
     }
     if storage_state and storage_state.exists():
         ctx_kwargs["storage_state"] = str(storage_state)
 
     context = browser.new_context(**ctx_kwargs)
-    context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+    context.add_init_script(
+        "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+        "Object.defineProperty(navigator, 'languages', {get: () => ['en-IN', 'en-US', 'en']});"
+    )
     return browser, context
 
 
@@ -215,6 +232,7 @@ def _fill_otp_inputs(page, code: str) -> None:
             if boxes.count() >= 6:
                 for idx, digit in enumerate(code[:6]):
                     boxes.nth(idx).fill(digit, timeout=5000)
+                    _human_pause(page, 60, 140)
                 return
         except Exception:
             continue
@@ -222,7 +240,8 @@ def _fill_otp_inputs(page, code: str) -> None:
     loc = _find_visible_across_frames(page, single_selectors)
     if loc is not None:
         loc.click(timeout=5000)
-        loc.fill(code, timeout=8000)
+        loc.fill("", timeout=5000)
+        loc.type(code, delay=random.randint(60, 130), timeout=10000)
         return
     raise RuntimeError("Could not locate 6-digit OTP input field on Trailhead login page.")
 
@@ -302,8 +321,11 @@ def _attempt_email_otp_login(page, email: str) -> None:
         raise RuntimeError(f"Trailhead Email input field not found (URL: {page.url}).")
 
     email_loc.click(timeout=5000)
-    email_loc.fill(email, timeout=8000)
-    page.wait_for_timeout(500)
+    _human_pause(page, 250, 550)
+    email_loc.fill("", timeout=5000)
+    email_loc.type(email, delay=random.randint(45, 95), timeout=15000)
+    _human_pause(page, 450, 950)
+    
 
     request_epoch = int(time.time())
     clicked = _click_first_visible(
@@ -346,7 +368,7 @@ def _attempt_email_otp_login(page, email: str) -> None:
 
     otp_code = fetch_trailblazer_otp(after_epoch=request_epoch, timeout_s=90, poll_s=5)
     _fill_otp_inputs(page, otp_code)
-    page.wait_for_timeout(600)
+    _human_pause(page, 450, 950)
 
     submitted = _click_first_visible(
         page,

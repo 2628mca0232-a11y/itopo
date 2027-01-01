@@ -211,8 +211,8 @@ def extract_incomplete_units(page, *, units_only: bool = False) -> list[dict[str
                     const container = a.closest('li, article, tr, [class*="item"], [class*="card"]') || a.parentElement;
                     const cardText = ((container && container.innerText) || '').toLowerCase();
                     const isDoneCard = (
-                        /\b100\s*%/.test(cardText) ||
-                        /(?:^|\n)\s*completed\s*(?:$|\n)/.test(cardText) ||
+                        /\\b100\\s*%/.test(cardText) ||
+                        /(?:^|\\n)\\s*completed\\s*(?:$|\\n)/.test(cardText) ||
                         cardText.includes('you completed')
                     );
                     if (isDoneCard) continue;

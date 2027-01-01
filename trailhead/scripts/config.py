@@ -83,7 +83,7 @@ QUESTS: tuple[Quest, ...] = (
         prize="Datablazer Mug (1 of 200)",
         points=700,
         deadline_utc=datetime(2027, 2, 1, 2, 0, 0, tzinfo=UTC),
-        url=TRAILHEAD_BASE + "/users/teamtrailhead/trailmixes/get-started-as-a-datablazer",
+        url=TRAILHEAD_BASE + "/users/teamtrailhead/trailmixes/get-started-with-datablazer",
         priority_tier="JANUARY",
     ),
     Quest(

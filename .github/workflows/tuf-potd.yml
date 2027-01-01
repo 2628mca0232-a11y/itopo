@@ -93,6 +93,15 @@ jobs:
             fi
             ollama pull "$MODEL"
           fi
+      - name: Cache takeUforward Session State
+        if: steps.precheck.outputs.already_done != 'true'
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: /tmp/tuf_session.enc
+          key: tuf-session-v1-${{ github.run_id }}
+          restore-keys: |
+            tuf-session-v1-
 
       - name: Run Daily takeUforward POTD Bot
         id: solver

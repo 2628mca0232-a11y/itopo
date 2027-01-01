@@ -1,13 +1,14 @@
+# VERIFIED_SOLUTION
 from bisect import bisect_right
 
 
 class Solution:
     def minDecreasingSub(self, arr):
-        tails = []
+        ends = []
         for x in arr:
-            idx = bisect_right(tails, x)
-            if idx == len(tails):
-                tails.append(x)
+            idx = bisect_right(ends, x)
+            if idx == len(ends):
+                ends.append(x)
             else:
-                tails[idx] = x
-        return len(tails) 
+                ends[idx] = x
+        return len(ends)

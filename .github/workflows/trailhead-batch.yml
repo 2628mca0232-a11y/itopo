@@ -3,8 +3,8 @@ name: Trailhead Quests Daily Batch
 on:
   schedule:
     - cron: '17 3 * * *' # 8:47 AM IST
-    - cron: '30 8 * * *' # 2:00 PM IST
-    - cron: '0 15 * * *' # 8:30 PM IST
+    - cron: '43 8 * * *' # 2:13 PM IST
+    - cron: '19 15 * * *' # 8:49 PM IST
   workflow_dispatch:
     inputs:
       min_units:

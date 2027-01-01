@@ -3,7 +3,7 @@
   "end_date": "2027-03-31",
   "last_run_date": "2027-01-01",
   "last_run_mode": "auto_quiz",
-  "last_status": "BLOCKED",
+  "last_status": "COMPLETED",
   "units_completed_today": 42,
   "total_units_completed": 195,
   "quests": {
@@ -36,7 +36,7 @@
       "percent_complete": 0,
       "completed_units": 2,
       "total_units": 0,
-      "hands_on_remaining": 0,
+      "hands_on_remaining": 1,
       "status": "in_progress"
     },
     "ai-foundations-certifications": {
@@ -44,7 +44,7 @@
       "percent_complete": 0,
       "completed_units": 66,
       "total_units": 0,
-      "hands_on_remaining": 1,
+      "hands_on_remaining": 0,
       "status": "in_progress"
     },
     "super-quest-agentforce-service-agents": {
@@ -62,9 +62,33 @@
       "total_units": 0,
       "hands_on_remaining": 0,
       "status": "in_progress"
+    },
+    "quest-beginners-start-your-trailblazer-journey": {
+      "name": "Quest Beginners Start Your Trailblazer Journey",
+      "percent_complete": 0,
+      "status": "in_progress",
+      "hands_on_remaining": 0
+    },
+    "quest-get-started-as-a-developer": {
+      "name": "START CODING",
+      "percent_complete": 0,
+      "status": "in_progress",
+      "hands_on_remaining": 1
+    },
+    "quest-get-started-as-an-admin": {
+      "name": "AWESOME ON",
+      "percent_complete": 0,
+      "status": "in_progress",
+      "hands_on_remaining": 0
+    },
+    "quest-get-started-as-an-architect": {
+      "name": "DIVE IN",
+      "percent_complete": 0,
+      "status": "in_progress",
+      "hands_on_remaining": 0
     }
   },
-  "last_error": "Visible reCAPTCHA challenge detected (https://www.google.com/recaptcha/api2/bframe?hl=en&v=hzvulbb)",
+  "last_error": "",
   "processed_unit_urls": [
     "https://trailhead.salesforce.com/content/learn/modules/trailhead-in-your-language/learn-about-language-support-on-trailhead",
     "https://trailhead.salesforce.com/content/learn/modules/trailhead-in-your-language/use-translation-resources-in-your-learning-journey",
@@ -87,17 +111,21 @@
     "https://trailhead.salesforce.com/content/learn/modules/slack-basics/start-conversations-and-collaborate-in-channels",
     "https://trailhead.salesforce.com/content/learn/modules/slack-basics/find-information-and-keep-work-organized",
     "https://trailhead.salesforce.com/content/learn/modules/salesforce-genie-quick-look/get-to-know-salesforce-genie",
-    "https://trailhead.salesforce.com/content/learn/modules/salesforce-genie-quick-look/discover-data-360-use-cases"
+    "https://trailhead.salesforce.com/content/learn/modules/salesforce-genie-quick-look/discover-data-360-use-cases",
+    "https://trailhead.salesforce.com/content/learn/modules/the-trailblazer-community-in-slack/get-started-in-your-new-community",
+    "https://trailhead.salesforce.com/content/learn/modules/slack-basics/focus-on-what-matters-to-you"
   ],
   "assisted_unit_urls": [],
   "questions_solved_today": 0,
   "verified_profile": {
     "badges": 13,
     "points": 5950,
-    "rank": "Adventurer",
-    "checked_at": "2027-01-01T06:45:56.664308+00:00"
+    "rank": "Explorer",
+    "checked_at": "2027-01-01T07:30:40.511774+00:00"
   },
   "hands_on_unit_urls": [
-    "https://trailhead.salesforce.com/content/learn/modules/headless-360-use-a-conversation-to-build-an-agent/build-an-agent-through-conversation"
+    "https://trailhead.salesforce.com/content/learn/modules/headless-360-use-a-conversation-to-build-an-agent/build-an-agent-through-conversation",
+    "https://trailhead.salesforce.com/content/learn/modules/quick-start-agentforce-coworker/explore-agentforce-coworker",
+    "https://trailhead.salesforce.com/content/learn/modules/salesforce-developer-quick-look/get-to-know-the-salesforce-developer-role"
   ]
 }

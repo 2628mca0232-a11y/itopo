@@ -638,6 +638,7 @@ def main() -> None:
     processed_set = set(processed_urls)
     assisted_urls: list[str] = tracker.setdefault("assisted_unit_urls", [])
     assisted_set = set(assisted_urls)
+    hands_on_set = set(tracker.get("hands_on_unit_urls", []))
     
     print(f"[START] mode={mode} min_units={min_units} daily_cap={daily_cap} llm={llm_status}", flush=True)
 
@@ -674,6 +675,10 @@ def main() -> None:
                     print(f"[PACE] Daily cap reached ({daily_cap} units); stopping batch.", flush=True)
                     break
 
+                prev_q = quests_map.get(quest.slug, {})
+                if prev_q.get("status") == "complete" and int(prev_q.get("percent_complete", 0)) >= 100:
+                    print(f"[QUEST] Skipping already 100% complete quest: {quest.name}", flush=True)
+                    continue
                 print(f"[QUEST] Visiting {quest.name} ({quest.priority_tier}) -> {quest.url}", flush=True)
                 page.goto(quest.url, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(4000)
@@ -710,7 +715,11 @@ def main() -> None:
                             break
                         if (not must_finish) and (not quest_units_processed) and int(tracker.get("units_completed_today", 0)) >= daily_cap:
                             break
-                        if unit["url"] in processed_set or (mode == "assisted" and unit["url"] in assisted_set):
+                        if (
+                            unit["url"] in processed_set
+                            or (mode == "auto_quiz" and unit["url"] in hands_on_set)
+                            or (mode == "assisted" and unit["url"] in assisted_set)
+                        ):
                             continue
                         quest_units_processed = True
 
@@ -743,6 +752,7 @@ def main() -> None:
                                 hands_on_urls = tracker.setdefault("hands_on_unit_urls", [])
                                 if unit["url"] not in hands_on_urls:
                                     hands_on_urls.append(unit["url"])
+                                hands_on_set.add(unit["url"])
                                 save_tracker(tracker)
                                 continue
 

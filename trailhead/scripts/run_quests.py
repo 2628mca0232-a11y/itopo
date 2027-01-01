@@ -509,7 +509,9 @@ def main() -> None:
     status_label = "COMPLETED"
     processed_urls: list[str] = tracker.setdefault("processed_unit_urls", [])
     processed_set = set(processed_urls)
-
+    assisted_urls: list[str] = tracker.setdefault("assisted_unit_urls", [])
+    assisted_set = set(assisted_urls)
+    
     print(f"[START] mode={mode} min_units={min_units} daily_cap={daily_cap} llm={llm_status}", flush=True)
 
     if not (os.getenv("GMAIL_APP_PASSWORD", "").strip() or os.getenv("GMAIL_TOKEN_JSON", "").strip()):
@@ -577,7 +579,7 @@ def main() -> None:
                             break
                         if (not must_finish) and (not quest_units_processed) and int(tracker.get("units_completed_today", 0)) >= daily_cap:
                             break
-                        if unit["url"] in processed_set:
+                        if unit["url"] in processed_set or (mode == "assisted" and unit["url"] in assisted_set):
                             continue
                         quest_units_processed = True
 
@@ -629,8 +631,8 @@ def main() -> None:
                             tracker["units_completed_today"] = int(tracker.get("units_completed_today", 0)) + 1
                             tracker["total_units_completed"] = int(tracker.get("total_units_completed", 0)) + 1
                             q_state["completed_units"] = int(q_state.get("completed_units", 0)) + 1
-                            processed_urls.append(unit["url"])
-                            processed_set.add(unit["url"])
+                            assisted_urls.append(unit["url"])
+                            assisted_set.add(unit["url"])
                             save_tracker(tracker)
 
                 if quest_units_processed:

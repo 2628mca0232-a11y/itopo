@@ -185,7 +185,7 @@ def is_unit_already_completed(unit_body: str) -> bool:
 
 def classify_unit_type(unit_body: str, *, has_quiz_questions: bool = False) -> str:
     low = unit_body.lower()
-    if any(m in low for m in ("hands-on challenge", "verify step to earn", "check challenge to earn")):
+    if any(m in low for m in ("verify step to earn", "check challenge to earn")):
         return "HANDS_ON_ORG"
     if has_quiz_questions:
         return "QUIZ"
@@ -351,7 +351,9 @@ def iter_item_units(page, item: dict[str, str], depth: int = 0):
         return
     try:
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_timeout(2000)
+        page.wait_for_timeout(3500)
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        page.wait_for_timeout(1200)
         children = extract_incomplete_units(page, units_only=True)
         if children:
             print(f"[MODULE] Expanded '{item['title']}' -> {len(children)} incomplete units", flush=True)

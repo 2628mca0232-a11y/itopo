@@ -64,7 +64,16 @@ jobs:
           pip install playwright google-api-python-client google-auth
           playwright install chromium
           playwright install-deps chromium
-
+      - name: Cache Shared Ollama Models
+        if: steps.precheck.outputs.already_solved != 'true'
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: ~/.ollama/models
+          key: ollama-models-v1-qwen2.5-coder-7b
+          restore-keys: |
+            ollama-models-v1-
+            
       - name: Start Built-in Ollama fallback if no Ollama Cloud/Host key is configured
         if: steps.precheck.outputs.already_done != 'true'
         env:

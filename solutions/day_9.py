@@ -3,12 +3,14 @@ class Solution:
         if not arr:
             return 0
         
-        count = 1
-        prev = arr[0]
+        counter = 0
+        current_subsequence = []
         
-        for i in range(1, len(arr)):
-            if arr[i] < prev:
-                count += 1
-                prev = arr[i]
+        for i in range(len(arr)):
+            if not current_subsequence or arr[i] < current_subsequence[-1]:
+                current_subsequence.append(arr[i])
+            else:
+                counter += 1
+                current_subsequence = [arr[i]]
         
-        return count
+        return counter + 1

@@ -150,7 +150,7 @@ def parse_profile_stats_text(text: str) -> dict:
     if trails is not None:
         stats["trails"] = trails
 
-    low = compact.lower()
+    low = re.sub(r"more\s+points\s+to\s+reach\s+[a-z\s]{3,30}", " ", compact.lower())
     for rank in TRAILHEAD_RANKS:
         if re.search(rf"\b{re.escape(rank.lower())}\b", low):
             stats["rank"] = rank

@@ -168,7 +168,19 @@ def get_page_deep_text(page) -> str:
     return page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
 
 
-def classify_unit_type(unit_body: str) -> str:
+def is_unit_already_completed(unit_body: str, has_quiz_questions: bool) -> bool:
+    if has_quiz_questions:
+        return False
+    low = unit_body.lower()
+    return any(
+        m in low
+        for m in ("you've completed this unit", "you completed this unit", "completed this unit", "tackle the next unit")
+    )
+
+
+def classify_unit_type(unit_body: str, *, has_quiz_questions: bool = False) -> str:
+    if has_quiz_questions:
+        return "QUIZ"
     low = unit_body.lower()
     if any(marker in low for marker in QUIZ_MARKERS):
         return "QUIZ"
@@ -437,16 +449,16 @@ def select_and_submit_quiz(page, indices: list[int]) -> tuple[bool, str]:
     return False, f"submitted '{clicked_submit}' but not marked passed yet"
 
 
-def attempt_auto_quiz(page, unit_title: str, unit_body: str) -> bool:
-    """Opt-in auto_quiz mode: solves multiple-choice quizzes across Shadow DOM with up to 2 attempts."""
+def attempt_auto_quiz(page, unit_title: str, unit_body: str, *, pre_questions: list[dict] | None = None) -> bool:
+    """Opt-in auto_quiz mode: solves multiple-choice quizzes across Shadow DOM with up to 3 attempts."""
     if detect_captcha(page):
         raise CaptchaBlockedError("CAPTCHA detected during auto_quiz.")
 
-    # Scroll down to ensure quiz component hydrates
-    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-    page.wait_for_timeout(1500)
-
-    questions = extract_quiz_questions(page)
+    questions = pre_questions if pre_questions is not None else extract_quiz_questions(page)
+    if not questions:
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        page.wait_for_timeout(1500)
+        questions = extract_quiz_questions(page)
     if not questions:
         print(f"[QUIZ] No quiz questions found on '{unit_title}'", flush=True)
         return False
@@ -607,9 +619,16 @@ def main() -> None:
                             raise CaptchaBlockedError(f"CAPTCHA encountered on unit {unit['title']}")
 
                         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-                        page.wait_for_timeout(1000)
+                        page.wait_for_timeout(1200)
                         unit_body = get_page_deep_text(page)
-                        unit_type = classify_unit_type(unit_body)
+                        live_questions = extract_quiz_questions(page)
+                        if is_unit_already_completed(unit_body, bool(live_questions)):
+                            print(f"[SKIP] Already completed on Trailhead: {unit['title']} -> {unit['url']}", flush=True)
+                            processed_urls.append(unit["url"])
+                            processed_set.add(unit["url"])
+                            save_tracker(tracker)
+                            continue
+                        unit_type = classify_unit_type(unit_body, has_quiz_questions=bool(live_questions))
                         done_now = int(tracker.get("units_completed_today", 0))
                         print(f"[UNIT {done_now + 1}/{daily_cap}] [{unit_type}] {unit['title']} -> {unit['url']}", flush=True)
 
@@ -619,13 +638,14 @@ def main() -> None:
                                 todo_entries.append(
                                     f"## [HANDS_ON_ORG] {unit['title']}\n- **Quest:** {quest.name}\n- **URL:** {unit['url']}\n- Complete manually in Trailhead Playground."
                                 )
-                                processed_urls.append(unit["url"])
-                                processed_set.add(unit["url"])
+                                hands_on_urls = tracker.setdefault("hands_on_unit_urls", [])
+                                if unit["url"] not in hands_on_urls:
+                                    hands_on_urls.append(unit["url"])
                                 save_tracker(tracker)
                                 continue
 
                         if mode == "auto_quiz" and unit_type == "QUIZ":
-                            passed = attempt_auto_quiz(page, unit["title"], unit_body)
+                            passed = attempt_auto_quiz(page, unit["title"], unit_body, pre_questions=live_questions)
                             if passed:
                                 tracker["units_completed_today"] = int(tracker.get("units_completed_today", 0)) + 1
                                 tracker["total_units_completed"] = int(tracker.get("total_units_completed", 0)) + 1
@@ -694,6 +714,8 @@ def main() -> None:
             raise
         finally:
             tracker["last_status"] = status_label
+            if status_label == "COMPLETED":
+                tracker["last_error"] = ""
             save_tracker(tracker)
             if todo_entries:
                 write_todo_markdown(todo_entries, today_ist.isoformat())

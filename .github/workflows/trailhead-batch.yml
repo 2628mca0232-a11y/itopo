@@ -99,7 +99,16 @@ jobs:
             fi
             ollama pull "$MODEL"
           fi
-
+      - name: Cache Trailhead Session State
+        if: steps.precheck.outputs.already_done != 'true'
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: /tmp/trailhead_session.enc
+          key: trailhead-session-v1-${{ github.run_id }}
+          restore-keys: |
+            trailhead-session-v1-
+            
       - name: Run Trailhead Quest Batch
         id: runner
         if: steps.precheck.outputs.already_done != 'true'

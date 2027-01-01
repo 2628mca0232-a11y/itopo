@@ -204,7 +204,7 @@ def parse_trailmix_progress(page_text: str) -> int:
 
 
 def click_trailmix_mark_complete(page) -> int:
-    """Click visible 'Mark as Complete' buttons on Trailmix task/link items."""
+    """Click visible 'Follow' and 'Mark as Complete' buttons on Trailmix task/link items."""
     try:
         clicked = page.evaluate(
             f"""() => {{
@@ -213,7 +213,7 @@ def click_trailmix_mark_complete(page) -> int:
                 let count = 0;
                 for (const b of btns) {{
                     const txt = ((b.innerText || b.textContent || '') + ' ' + ((b.getAttribute && b.getAttribute('label')) || '')).trim().toLowerCase();
-                    if (txt === 'mark as complete') {{
+                    if (txt === 'follow' || txt === 'mark as complete') {{
                         const target = (b.shadowRoot && b.shadowRoot.querySelector('button')) || b;
                         target.scrollIntoView({{ block: 'center' }});
                         target.click();
@@ -225,7 +225,7 @@ def click_trailmix_mark_complete(page) -> int:
         ) or 0
         if clicked:
             page.wait_for_timeout(1500)
-            print(f"[TRAILMIX] Clicked {clicked} 'Mark as Complete' task/link button(s).", flush=True)
+            print(f"[TRAILMIX] Clicked {clicked} 'Follow'/'Mark as Complete' button(s).", flush=True)
         return int(clicked)
     except Exception:
         return 0

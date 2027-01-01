@@ -209,6 +209,28 @@ def verify_trailhead_live(email: str, quests_list: list, tracker: dict) -> tuple
     ):
         return "GMAIL TOKEN EXPIRED", "Neither GMAIL_APP_PASSWORD nor GMAIL_TOKEN_JSON secret is set.", {}, {}
 
+    # Avoid hammering Salesforce login a second time within seconds if the batch step just hit reCAPTCHA.
+    last_err = str(tracker.get("last_error") or "")
+    if (
+        not SESSION_STATE_PATH.exists()
+        and os.getenv("RUN_MODE", "").strip().upper() == "DAILY BATCH"
+        and str(tracker.get("last_status") or "").upper() == "BLOCKED"
+        and "captcha" in last_err.lower()
+    ):
+        cached_prof = tracker.get("verified_profile") if isinstance(tracker.get("verified_profile"), dict) else {}
+        checked_at = cached_prof.get("checked_at")
+        if checked_at and (cached_prof.get("points") is not None or cached_prof.get("badges") is not None):
+            try:
+                checked_dt = datetime.fromisoformat(str(checked_at).replace("Z", "+00:00"))
+                if checked_dt.tzinfo is None:
+                    checked_dt = checked_dt.replace(tzinfo=timezone.utc)
+                age_sec = (datetime.now(timezone.utc) - checked_dt).total_seconds()
+                if 0 <= age_sec <= 28800:
+                    return "CACHED_OK", f"Skipped duplicate login after batch reCAPTCHA ({last_err}); using same-day live verification ({int(age_sec // 60)}m ago).", dict(cached_prof), {}
+            except Exception:
+                pass
+        return "UNVERIFIED", f"Skipped duplicate login after batch reCAPTCHA ({last_err}).", {}, {}
+
     live_stats: dict = {}
     live_quest_pct: dict[str, int] = {}
     with sync_playwright() as p:
@@ -271,7 +293,7 @@ def verify_trailhead_live(email: str, quests_list: list, tracker: dict) -> tuple
                     if checked_dt.tzinfo is None:
                         checked_dt = checked_dt.replace(tzinfo=timezone.utc)
                     age_sec = (datetime.now(timezone.utc) - checked_dt).total_seconds()
-                    if 0 <= age_sec <= 7200:
+                    if 0 <= age_sec <= 28800:
                         return "CACHED_OK", f"Login cooldown reCAPTCHA ({exc}); using recent live verification ({int(age_sec // 60)}m ago).", dict(cached_prof), {}
                 except Exception:
                     pass

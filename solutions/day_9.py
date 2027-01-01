@@ -1,16 +1,13 @@
+from bisect import bisect_right
+
+
 class Solution:
     def minDecreasingSub(self, arr):
-        if not arr:
-            return 0
-        
-        counter = 0
-        current_subsequence = []
-        
-        for i in range(len(arr)):
-            if not current_subsequence or arr[i] < current_subsequence[-1]:
-                current_subsequence.append(arr[i])
+        tails = []
+        for x in arr:
+            idx = bisect_right(tails, x)
+            if idx == len(tails):
+                tails.append(x)
             else:
-                counter += 1
-                current_subsequence = [arr[i]]
-        
-        return counter + 1
+                tails[idx] = x
+        return len(tails) 

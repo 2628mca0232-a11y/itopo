@@ -3,6 +3,7 @@ name: Daily GFG POTD Automation
 on:
   schedule:
     - cron: '47 18 * * *' # 12:17 AM IST (~8:00 AM IST with GH delay - primary solve)
+    - cron: '47 20 * * *' # 2:17 AM IST (~7:00-7:30 AM IST with GH delay - guaranteed before 9 AM & 10 AM audit)
     - cron: '47 22 * * *' # 4:17 AM IST (~12:00 PM IST with GH delay - midday retry)
     - cron: '47 2 * * *'  # 8:17 AM IST (~4:00 PM IST with GH delay - afternoon retry)
     - cron: '47 4 * * *'  # 10:17 AM IST (~6:00 PM IST with GH delay - evening retry #1)

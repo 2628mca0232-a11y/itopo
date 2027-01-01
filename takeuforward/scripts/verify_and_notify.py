@@ -54,33 +54,54 @@ def main() -> None:
     before_file = Path("/tmp/before_tracker.json")
     before = json.loads(before_file.read_text(encoding="utf-8")) if before_file.exists() else {}
 
+    tracker_streak = int(tracker.get("streak_days", 0))
+    tracker_solved_today = tracker.get("last_solved_date") == today and tracker_streak >= 1
+
     live_streak = -1
     reason = ""
     is_done = False
 
-    try:
-        with sync_playwright() as p:
-            browser, _, page = open_authenticated_session(p, email_addr, prefer_saved=True)
-            try:
-                page.goto(TUF_POTD_URL, wait_until="domcontentloaded", timeout=60000)
-                page.wait_for_timeout(3000)
-                live_streak = parse_tuf_streak(page)
-                before_streak = int(before.get("streak_days", 0))
-                if tracker.get("last_solved_date") == today and live_streak >= max(1, before_streak):
-                    is_done = True
-                    reason = f"Live TUF streak verified ({live_streak} days) and solved today ({today})."
-                elif live_streak > before_streak:
-                    is_done = True
-                    reason = f"Live TUF streak increased {before_streak} -> {live_streak}."
-                else:
-                    reason = f"Today ({today}) is not confirmed solved yet (live streak={live_streak})."
-            finally:
-                browser.close()
-    except Exception as exc:
-        reason = f"Independent verification failed: {exc}"
+    if run_mode.upper() == "WATCHDOG" and tracker_solved_today:
+        is_done = True
+        live_streak = tracker_streak
+        reason = (
+            f"Verified solved today ({today}) via streak_tracker.json "
+            f"(streak={live_streak} days); skipping redundant cold-runner OTP login."
+        )
+        print(f"[VERIFY] {reason}")
+    else:
+        try:
+            with sync_playwright() as p:
+                browser, _, page = open_authenticated_session(p, email_addr, prefer_saved=True)
+                try:
+                    page.goto(TUF_POTD_URL, wait_until="domcontentloaded", timeout=60000)
+                    page.wait_for_timeout(3000)
+                    live_streak = parse_tuf_streak(page)
+                    before_streak = int(before.get("streak_days", 0))
+                    if tracker.get("last_solved_date") == today and live_streak >= max(1, before_streak):
+                        is_done = True
+                        reason = f"Live TUF streak verified ({live_streak} days) and solved today ({today})."
+                    elif live_streak > before_streak:
+                        is_done = True
+                        reason = f"Live TUF streak increased {before_streak} -> {live_streak}."
+                    else:
+                        reason = f"Today ({today}) is not confirmed solved yet (live streak={live_streak})."
+                finally:
+                    browser.close()
+        except Exception as exc:
+            if tracker_solved_today:
+                is_done = True
+                live_streak = tracker_streak
+                reason = (
+                    f"Live check unavailable ({exc}), but streak_tracker.json confirms "
+                    f"solved today ({today}, streak={live_streak} days)."
+                )
+                print(f"[VERIFY] {reason}")
+            else:
+                reason = f"Independent verification failed: {exc}"
 
     verdict = "YES - DONE" if is_done else ("UNVERIFIED" if "failed" in reason.lower() else "NO - NOT DONE")
-    problem = tracker.get("last_problem") or "takeUforward POTD"
+    problem = (tracker.get("last_problem") or "takeUforward POTD").replace("\n", " ").strip()
     subject = f"[{verdict}] takeUforward POTD ({today})"
     text_body = (
         f"{verdict} | {run_mode} | {email_addr}\n"
@@ -101,6 +122,8 @@ def main() -> None:
 
     if not (notify_only_if_not_done and is_done):
         send_resend_email(subject, html_body, text_body)
+    else:
+        print("[VERIFY] Solved today and NOTIFY_ONLY_IF_NOT_DONE=true; skipping email.")
 
     if not is_done:
         sys.exit(1)

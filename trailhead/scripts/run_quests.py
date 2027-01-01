@@ -168,20 +168,27 @@ def get_page_deep_text(page) -> str:
     return page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
 
 
-def is_unit_already_completed(unit_body: str, has_quiz_questions: bool) -> bool:
-    if has_quiz_questions:
-        return False
+def is_unit_already_completed(unit_body: str) -> bool:
     low = unit_body.lower()
-    return any(
+    if any(
         m in low
-        for m in ("you've completed this unit", "you completed this unit", "completed this unit", "tackle the next unit")
-    )
+        for m in (
+            "points earned",
+            "you've completed this unit",
+            "you completed this unit",
+            "completed this unit",
+        )
+    ):
+        return True
+    return bool(re.search(r"\bcompleted\s+\d{1,2}/\d{1,2}/\d{4}\b", low))
 
 
 def classify_unit_type(unit_body: str, *, has_quiz_questions: bool = False) -> str:
+    low = unit_body.lower()
+    if any(m in low for m in ("hands-on challenge", "verify step to earn", "check challenge to earn")):
+        return "HANDS_ON_ORG"
     if has_quiz_questions:
         return "QUIZ"
-    low = unit_body.lower()
     if any(marker in low for marker in QUIZ_MARKERS):
         return "QUIZ"
     if any(marker in low for marker in HANDS_ON_MARKERS):
@@ -194,6 +201,34 @@ def parse_trailmix_progress(page_text: str) -> int:
     if match:
         return min(100, int(match.group(1)))
     return 0
+
+
+def click_trailmix_mark_complete(page) -> int:
+    """Click visible 'Mark as Complete' buttons on Trailmix task/link items."""
+    try:
+        clicked = page.evaluate(
+            f"""() => {{
+                {SHADOW_QUERY_HELPER}
+                const btns = queryAllDeep("button, tds-button, lwc-button, lightning-button, [role='button']");
+                let count = 0;
+                for (const b of btns) {{
+                    const txt = ((b.innerText || b.textContent || '') + ' ' + ((b.getAttribute && b.getAttribute('label')) || '')).trim().toLowerCase();
+                    if (txt === 'mark as complete') {{
+                        const target = (b.shadowRoot && b.shadowRoot.querySelector('button')) || b;
+                        target.scrollIntoView({{ block: 'center' }});
+                        target.click();
+                        count++;
+                    }}
+                }}
+                return count;
+            }}"""
+        ) or 0
+        if clicked:
+            page.wait_for_timeout(1500)
+            print(f"[TRAILMIX] Clicked {clicked} 'Mark as Complete' task/link button(s).", flush=True)
+        return int(clicked)
+    except Exception:
+        return 0
 
 
 def _is_unit_url(url: str) -> bool:
@@ -301,7 +336,11 @@ def extract_quiz_questions(page) -> list[dict]:
     return page.evaluate(
         f"""() => {{
             {SHADOW_QUERY_HELPER}
-            let blocks = queryAllDeep("fieldset, .challenge-question, [data-test='quiz-question'], [class*='quiz-question'], [class*='Question']");
+            let blocks = queryAllDeep("fieldset, .challenge-question, [data-test='quiz-question'], [class*='quiz-question'], [class*='Question']").filter(b => {{
+                const txt = ((b.innerText || b.textContent || '') + ' ' + (b.className || '') + ' ' + (b.id || '')).toLowerCase();
+                if (txt.includes('cookie') || txt.includes('onetrust') || txt.includes('privacy preference')) return false;
+                return b.querySelectorAll("input[type='radio']").length >= 2;
+            }});
             if (!blocks.length) {{
                 // Fallback: group radio inputs by name
                 const radios = queryAllDeep("input[type='radio']");
@@ -342,7 +381,11 @@ def select_and_submit_quiz(page, indices: list[int]) -> tuple[bool, str]:
         f"""(indices) => {{
             {SHADOW_QUERY_HELPER}
             let blocks = queryAllDeep("fieldset, .challenge-question, [data-test='quiz-question'], [class*='quiz-question'], [class*='Question']")
-                .filter(b => b.querySelectorAll('label, input[type="radio"]').length > 0);
+                .filter(b => {{
+                    const txt = ((b.innerText || b.textContent || '') + ' ' + (b.className || '') + ' ' + (b.id || '')).toLowerCase();
+                    if (txt.includes('cookie') || txt.includes('onetrust') || txt.includes('privacy preference')) return false;
+                    return b.querySelectorAll('input[type="radio"]').length >= 2;
+                }});
             let clicked = 0;
             if (blocks.length) {{
                 for (let i = 0; i < indices.length && i < blocks.length; i++) {{
@@ -581,6 +624,8 @@ def main() -> None:
                 if detect_captcha(page):
                     raise CaptchaBlockedError(f"CAPTCHA encountered on quest {quest.slug}")
 
+                if mode == "auto_quiz":
+                    click_trailmix_mark_complete(page)
                 quest_body = get_page_deep_text(page)
                 pct = parse_trailmix_progress(quest_body)
                 q_state = tracker.setdefault("quests", {}).setdefault(quest.slug, {"name": quest.name})
@@ -622,7 +667,7 @@ def main() -> None:
                         page.wait_for_timeout(1200)
                         unit_body = get_page_deep_text(page)
                         live_questions = extract_quiz_questions(page)
-                        if is_unit_already_completed(unit_body, bool(live_questions)):
+                        if is_unit_already_completed(unit_body):
                             print(f"[SKIP] Already completed on Trailhead: {unit['title']} -> {unit['url']}", flush=True)
                             processed_urls.append(unit["url"])
                             processed_set.add(unit["url"])

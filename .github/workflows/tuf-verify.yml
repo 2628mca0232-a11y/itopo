@@ -36,6 +36,15 @@ jobs:
           pip install playwright google-api-python-client google-auth
           playwright install chromium
           playwright install-deps chromium
+      - name: Restore takeUforward Session Cache
+        if: always()
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: /tmp/tuf_session.enc
+          key: tuf-session-v1-${{ github.run_id }}
+          restore-keys: |
+            tuf-session-v1-
 
       - name: Independent TUF Verify & Email via Resend
         working-directory: takeuforward

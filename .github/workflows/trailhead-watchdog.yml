@@ -2,7 +2,7 @@ name: Trailhead Quests Watchdog
 
 on:
   schedule:
-    - cron: '30 16 * * *' # 10:00 PM IST
+    - cron: '43 16 * * *' # 10:13 PM IST
   workflow_dispatch:
     inputs:
       force_email:
@@ -50,7 +50,15 @@ jobs:
           pip install -r requirements.txt
           playwright install chromium
           playwright install-deps chromium
-
+      - name: Restore Trailhead Session Cache
+        if: always()
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: /tmp/trailhead_session.enc
+          key: trailhead-session-v1-${{ github.run_id }}
+          restore-keys: |
+            trailhead-session-v1-
       - name: Independent Trailhead Verify & Email via Resend
         if: always()
         env:

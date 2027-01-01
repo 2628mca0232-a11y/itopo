@@ -3,7 +3,7 @@
   "end_date": "2027-03-31",
   "last_run_date": "2027-01-01",
   "last_run_mode": "auto_quiz",
-  "last_status": "COMPLETED",
+  "last_status": "BLOCKED",
   "units_completed_today": 20,
   "total_units_completed": 173,
   "quests": {
@@ -64,7 +64,7 @@
       "status": "in_progress"
     }
   },
-  "last_error": "",
+  "last_error": "Visible reCAPTCHA challenge detected (https://www.google.com/recaptcha/api2/bframe?hl=en&v=hzvulbb)",
   "processed_unit_urls": [],
   "assisted_unit_urls": [],
   "questions_solved_today": 0,

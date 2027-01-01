@@ -6,6 +6,7 @@ import imaplib
 import json
 import os
 import re
+import subprocess
 import time
 from email.utils import parsedate_to_datetime
 from html import unescape
@@ -14,6 +15,62 @@ from typing import Optional, Tuple
 
 TUF_POTD_URL = "https://takeuforward.org/potd"
 SESSION_STATE_PATH = Path("/tmp/tuf_session.json")
+SESSION_ENC_PATH = Path("/tmp/tuf_session.enc")
+
+
+def _tuf_enc_key() -> str:
+    return (
+        (os.getenv("GMAIL_APP_PASSWORD") or "").strip()
+        or (os.getenv("GMAIL_TOKEN_JSON") or "").strip()
+    )
+
+
+def _restore_encrypted_session() -> None:
+    if SESSION_STATE_PATH.exists() or not SESSION_ENC_PATH.exists():
+        return
+    key = _tuf_enc_key()
+    if not key or SESSION_ENC_PATH.stat().st_size == 0:
+        return
+    try:
+        env = dict(os.environ, _TUF_SESS_KEY=key)
+        subprocess.run(
+            [
+                "openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2",
+                "-in", str(SESSION_ENC_PATH),
+                "-out", str(SESSION_STATE_PATH),
+                "-pass", "env:_TUF_SESS_KEY",
+            ],
+            env=env,
+            check=True,
+            capture_output=True,
+        )
+        print(f"[AUTH] Restored encrypted takeUforward session to {SESSION_STATE_PATH}")
+    except Exception:
+        SESSION_STATE_PATH.unlink(missing_ok=True)
+
+
+def _save_encrypted_session() -> None:
+    if not SESSION_STATE_PATH.exists() or SESSION_STATE_PATH.stat().st_size == 0:
+        return
+    key = _tuf_enc_key()
+    if not key:
+        return
+    try:
+        env = dict(os.environ, _TUF_SESS_KEY=key)
+        subprocess.run(
+            [
+                "openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt",
+                "-in", str(SESSION_STATE_PATH),
+                "-out", str(SESSION_ENC_PATH),
+                "-pass", "env:_TUF_SESS_KEY",
+            ],
+            env=env,
+            check=True,
+            capture_output=True,
+        )
+        print(f"[AUTH] Saved encrypted takeUforward session to {SESSION_ENC_PATH}")
+    except Exception as exc:
+        print(f"[AUTH] Warning: could not encrypt takeUforward session ({exc})")
 
 CONTEXT_OTP_RE = re.compile(
     r"(?:verification|single[-\s]?use|security|login|sign[-\s]?in|takeuforward|tuf)?\s*"
@@ -438,12 +495,16 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
 
 
 def open_authenticated_session(playwright, email_addr: str, prefer_saved: bool = True) -> Tuple:
+    if prefer_saved:
+        _restore_encrypted_session()
     if prefer_saved and SESSION_STATE_PATH.exists():
         browser, context = launch_stealth_context(playwright, storage_state=SESSION_STATE_PATH)
         page = context.new_page()
         page.goto(TUF_POTD_URL, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(2500)
         if is_authenticated(page):
+            context.storage_state(path=str(SESSION_STATE_PATH))
+            _save_encrypted_session()
             print("[AUTH] Reused saved takeUforward session.")
             return browser, context, page
         browser.close()
@@ -454,6 +515,7 @@ def open_authenticated_session(playwright, email_addr: str, prefer_saved: bool =
         try:
             if _attempt_email_otp_login(page, email_addr):
                 context.storage_state(path=str(SESSION_STATE_PATH))
+                _save_encrypted_session()
                 print("[AUTH] Authenticated on takeUforward via Email OTP.")
                 return browser, context, page
         except (CaptchaBlockedError, GmailTokenExpiredError):

@@ -50,9 +50,9 @@ jobs:
           pip install -r requirements.txt
           playwright install chromium
           playwright install-deps chromium
-      - name: Restore Trailhead Session Cache
+      - name: Cache Trailhead Session State
         if: always()
-        uses: actions/cache/restore@v4
+        uses: actions/cache@v4
         continue-on-error: true
         with:
           path: /tmp/trailhead_session.enc

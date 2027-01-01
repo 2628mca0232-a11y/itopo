@@ -64,7 +64,7 @@ jobs:
           playwright install chromium
           playwright install-deps chromium
       - name: Cache Shared Ollama Models
-        if: steps.precheck.outputs.already_solved != 'true'
+        if: steps.precheck.outputs.already_done != 'true'
         uses: actions/cache@v4
         continue-on-error: true
         with:

@@ -340,8 +340,11 @@ def _attempt_email_otp_login(page, email_addr: str) -> bool:
                     break
             if clicked_email_opt:
                 break
-
-    email_input = None
+        change_btn = page.locator("button:has-text('Change')")
+        if change_btn.count() > 0 and change_btn.first.is_visible():
+            change_btn.first.click()
+            page.wait_for_timeout(1500)
+        email_input = None
     for sel in (
         "input[type='email']",
         "input[name*='email' i]",

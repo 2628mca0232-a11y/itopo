@@ -158,6 +158,16 @@ def write_summary(markdown_text: str) -> None:
             handle.write(markdown_text + "\n")
 
 
+def get_page_deep_text(page) -> str:
+    try:
+        deep = page.evaluate(f"() => {{ {SHADOW_QUERY_HELPER} return getDeepText(document.body); }}") or ""
+        if deep.strip():
+            return deep
+    except Exception:
+        pass
+    return page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
+
+
 def classify_unit_type(unit_body: str) -> str:
     low = unit_body.lower()
     if any(marker in low for marker in QUIZ_MARKERS):
@@ -200,7 +210,12 @@ def extract_incomplete_units(page, *, units_only: bool = False) -> list[dict[str
                     if (!text || text.length < 3) continue;
                     const container = a.closest('li, article, tr, [class*="item"], [class*="card"]') || a.parentElement;
                     const cardText = ((container && container.innerText) || '').toLowerCase();
-                    if (cardText.includes('100%') || cardText.includes('completed')) continue;
+                    const isDoneCard = (
+                        /\b100\s*%/.test(cardText) ||
+                        /(?:^|\n)\s*completed\s*(?:$|\n)/.test(cardText) ||
+                        cardText.includes('you completed')
+                    );
+                    if (isDoneCard) continue;
                     seen.add(href);
                     out.push({{ title: text.slice(0, 120), url: href }});
                 }}
@@ -438,15 +453,16 @@ def attempt_auto_quiz(page, unit_title: str, unit_body: str) -> bool:
 
     print(f"[QUIZ] Found {len(questions)} questions on '{unit_title}'", flush=True)
     prev_note = ""
-    for attempt in range(1, 3):
+    tried_arrays: list[list[int]] = []
+    for attempt in range(1, 4):
         llm_prompt = (
             "Answer these Salesforce Trailhead multiple-choice questions strictly using the unit text below. "
             "Return ONLY a JSON array of 0-based integer option indices (one integer per question, e.g. [1, 0, 2]).\n"
             f"{prev_note}\n"
-            f"Unit: {unit_title}\nText:\n{unit_body[:2800]}\n\n"
+            f"Unit: {unit_title}\nText:\n{unit_body[:4500]}\n\n"
             f"Questions:\n{json.dumps(questions, ensure_ascii=False)}"
         )
-        raw = ask_llm(llm_prompt, temperature=0.15 if attempt == 1 else 0.45, num_ctx=2048, num_predict=64)
+        raw = ask_llm(llm_prompt, temperature=0.15 if attempt == 1 else (0.35 if attempt == 2 else 0.55), num_ctx=4096, num_predict=64)
         match = re.search(r"\[[\d,\s]+\]", raw)
         if not match:
             print(f"[QUIZ] Attempt {attempt}: could not parse LLM JSON from: {raw[:120]}", flush=True)
@@ -458,7 +474,8 @@ def attempt_auto_quiz(page, unit_title: str, unit_body: str) -> bool:
             return True
         if "submit button not found" in detail:
             return False
-        prev_note = f"Previous answer array {indices} was incorrect; re-check each option carefully against the unit text."
+        tried_arrays.append(indices)
+        prev_note = f"These previous answer arrays were WRONG and must NOT be repeated: {tried_arrays}. Re-read the unit text carefully and pick different, accurate options."
 
     return False
 
@@ -552,7 +569,7 @@ def main() -> None:
                 if detect_captcha(page):
                     raise CaptchaBlockedError(f"CAPTCHA encountered on quest {quest.slug}")
 
-                quest_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
+                quest_body = get_page_deep_text(page)
                 pct = parse_trailmix_progress(quest_body)
                 q_state = tracker.setdefault("quests", {}).setdefault(quest.slug, {"name": quest.name})
                 q_state["name"] = quest.name
@@ -589,7 +606,9 @@ def main() -> None:
                         if detect_captcha(page):
                             raise CaptchaBlockedError(f"CAPTCHA encountered on unit {unit['title']}")
 
-                        unit_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
+                        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        page.wait_for_timeout(1000)
+                        unit_body = get_page_deep_text(page)
                         unit_type = classify_unit_type(unit_body)
                         done_now = int(tracker.get("units_completed_today", 0))
                         print(f"[UNIT {done_now + 1}/{daily_cap}] [{unit_type}] {unit['title']} -> {unit['url']}", flush=True)
@@ -639,7 +658,7 @@ def main() -> None:
                     try:
                         page.goto(quest.url, wait_until="domcontentloaded", timeout=60000)
                         page.wait_for_timeout(2500)
-                        quest_body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
+                        quest_body = get_page_deep_text(page)
                         q_state["percent_complete"] = parse_trailmix_progress(quest_body)
                         q_state["status"] = "complete" if q_state["percent_complete"] >= 100 else "in_progress"
                     except Exception as exc:

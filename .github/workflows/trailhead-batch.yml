@@ -79,6 +79,15 @@ jobs:
           pip install -r requirements.txt
           playwright install chromium
           playwright install-deps chromium
+      - name: Cache Ollama Models
+        if: steps.precheck.outputs.already_done != 'true'
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: ~/.ollama/models
+          key: ollama-models-v1-qwen2.5-3b
+          restore-keys: |
+            ollama-models-v1-
 
       - name: Start Built-in Ollama (qwen2.5:3b) when no external LLM key is set
         if: steps.precheck.outputs.already_done != 'true'

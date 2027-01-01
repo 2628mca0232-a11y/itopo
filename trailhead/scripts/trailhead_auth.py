@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import random
+import subprocess
 import time
 from pathlib import Path
 
@@ -27,6 +28,64 @@ class WrongAccountError(RuntimeError):
 
 class CaptchaBlockedError(RuntimeError):
     """Raised when CAPTCHA / bot challenge blocks automated login."""
+
+SESSION_ENC_PATH = Path("/tmp/trailhead_session.enc")
+
+
+def _session_enc_key() -> str:
+    return (
+        os.getenv("GMAIL_APP_PASSWORD", "").strip()
+        or os.getenv("GMAIL_TOKEN_JSON", "").strip()
+    )
+
+
+def _restore_encrypted_session() -> None:
+    if SESSION_STATE_PATH.exists() or not SESSION_ENC_PATH.exists():
+        return
+    key = _session_enc_key()
+    if not key or SESSION_ENC_PATH.stat().st_size == 0:
+        return
+    try:
+        env = dict(os.environ, _TH_SESS_KEY=key)
+        subprocess.run(
+            [
+                "openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2",
+                "-in", str(SESSION_ENC_PATH),
+                "-out", str(SESSION_STATE_PATH),
+                "-pass", "env:_TH_SESS_KEY",
+            ],
+            env=env,
+            check=True,
+            capture_output=True,
+        )
+        print(f"[AUTH] Restored encrypted session cache to {SESSION_STATE_PATH}", flush=True)
+    except Exception:
+        SESSION_STATE_PATH.unlink(missing_ok=True)
+
+
+def _save_encrypted_session() -> None:
+    if not SESSION_STATE_PATH.exists() or SESSION_STATE_PATH.stat().st_size == 0:
+        return
+    key = _session_enc_key()
+    if not key:
+        return
+    try:
+        env = dict(os.environ, _TH_SESS_KEY=key)
+        subprocess.run(
+            [
+                "openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt",
+                "-in", str(SESSION_STATE_PATH),
+                "-out", str(SESSION_ENC_PATH),
+                "-pass", "env:_TH_SESS_KEY",
+            ],
+            env=env,
+            check=True,
+            capture_output=True,
+        )
+        print(f"[AUTH] Saved encrypted session cache to {SESSION_ENC_PATH}", flush=True)
+    except Exception as exc:
+        print(f"[AUTH] Warning: could not encrypt session cache ({exc})", flush=True)
+
 
 CHROME_USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -411,6 +470,7 @@ def login_with_retry(page, context, email: str, max_attempts: int = 2) -> None:
         try:
             _attempt_email_otp_login(page, email)
             context.storage_state(path=str(SESSION_STATE_PATH))
+            _save_encrypted_session()
             print(f"[AUTH] Authenticated and saved session state to {SESSION_STATE_PATH}", flush=True)
             return
         except (CaptchaBlockedError, OnboardingIncompleteError, WrongAccountError, GmailTokenExpiredError):
@@ -427,6 +487,8 @@ def login_with_retry(page, context, email: str, max_attempts: int = 2) -> None:
 
 def open_authenticated_session(playwright, email: str, *, prefer_saved_session: bool = True):
     """Return (browser, context, page), reusing /tmp/trailhead_session.json when valid."""
+    if prefer_saved_session:
+        _restore_encrypted_session()
     if prefer_saved_session and SESSION_STATE_PATH.exists():
         browser, context = launch_stealth_context(playwright, storage_state=SESSION_STATE_PATH)
         page = context.new_page()
@@ -435,6 +497,8 @@ def open_authenticated_session(playwright, email: str, *, prefer_saved_session: 
             page.wait_for_timeout(3500)
             dismiss_personalize_modal(page)
             if is_authenticated_session(page):
+                context.storage_state(path=str(SESSION_STATE_PATH))
+                _save_encrypted_session()
                 print("[AUTH] Reused saved session state without requesting a new OTP.", flush=True)
                 return browser, context, page
         except (OnboardingIncompleteError, WrongAccountError, GmailTokenExpiredError):

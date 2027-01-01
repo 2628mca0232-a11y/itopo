@@ -7,7 +7,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -256,13 +256,30 @@ def verify_trailhead_live(email: str, quests_list: list, tracker: dict) -> tuple
             return "ONBOARDING_INCOMPLETE", str(exc), {}, {}
         except GmailTokenExpiredError as exc:
             return "GMAIL TOKEN EXPIRED", str(exc), {}, {}
-        except (CaptchaBlockedError, WrongAccountError) as exc:
+        except CaptchaBlockedError as exc:
             if browser is not None:
                 browser.close()
                 browser = None
             pub_stats = _scrape_public_profile_fallback(p, cached_profile_url)
             if pub_stats.get("points") is not None or pub_stats.get("badges") is not None:
                 return "PUBLIC_OK", f"Login blocked ({exc}); verified independently via public Trailblazer profile.", pub_stats, {}
+            cached_prof = tracker.get("verified_profile") if isinstance(tracker.get("verified_profile"), dict) else {}
+            checked_at = cached_prof.get("checked_at")
+            if checked_at and (cached_prof.get("points") is not None or cached_prof.get("badges") is not None):
+                try:
+                    checked_dt = datetime.fromisoformat(str(checked_at).replace("Z", "+00:00"))
+                    if checked_dt.tzinfo is None:
+                        checked_dt = checked_dt.replace(tzinfo=timezone.utc)
+                    age_sec = (datetime.now(timezone.utc) - checked_dt).total_seconds()
+                    if 0 <= age_sec <= 7200:
+                        return "CACHED_OK", f"Login cooldown reCAPTCHA ({exc}); using recent live verification ({int(age_sec // 60)}m ago).", dict(cached_prof), {}
+                except Exception:
+                    pass
+            return "UNVERIFIED", str(exc), {}, {}
+        except WrongAccountError as exc:
+            if browser is not None:
+                browser.close()
+                browser = None
             return "UNVERIFIED", str(exc), {}, {}
         except Exception as exc:
             if browser is not None:
@@ -334,6 +351,10 @@ def compute_verdict(
 
     units_today = int(after.get("units_completed_today", 0)) if after.get("last_run_date") == today_ist else 0
     before_units = int(before.get("units_completed_today", 0)) if before.get("last_run_date") == today_ist else 0
+    total_delta = max(0, int(after.get("total_units_completed", 0)) - int(before.get("total_units_completed", 0)))
+    if after.get("last_run_date") != today_ist and total_delta > 0:
+        units_today = total_delta
+        before_units = 0
     delta = max(0, units_today - before_units)
 
     live_suffix = ""
@@ -422,6 +443,9 @@ def main() -> None:
     total_units = int(after.get("total_units_completed", units_today))
     before_total = int(before.get("total_units_completed", before_units))
     run_delta = max(0, total_units - before_total)
+    if after.get("last_run_date") != today_ist.isoformat() and run_delta > 0:
+        units_today = run_delta
+        before_units = 0
     if run_delta == 0 and units_today > before_units:
         run_delta = units_today - before_units
     last_mode = str(after.get("last_run_mode", "auto_quiz")).upper()

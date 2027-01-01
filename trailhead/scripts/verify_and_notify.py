@@ -243,8 +243,8 @@ def verify_trailhead_live(email: str, quests_list: list, tracker: dict) -> tuple
                     try:
                         page.goto(q.url, wait_until="domcontentloaded", timeout=45000)
                         page.wait_for_timeout(2500)
-                        main_txt = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
-                        pct = parse_trailmix_progress(main_txt)
+                        deep_q_txt = page.evaluate(DEEP_TEXT_JS) or ""
+                        pct = parse_trailmix_progress(deep_q_txt)
                         if pct > 0:
                             live_quest_pct[q.slug] = pct
                     except Exception:

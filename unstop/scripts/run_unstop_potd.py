@@ -227,20 +227,21 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
     except Exception as exc:
         print(f"[UNSTOP] POTD banner click attempt failed: {exc}", flush=True)
 
-    potd_locators = [
-        "a:has-text('Problem of the Day')",
-        "a:has-text('POTD')",
-        "button:has-text('Solve Now')",
-        "button:has-text('Solve Problem')",
-        "button:has-text('Solve')",
-        "a:has-text('Solve Now')",
-        "a:has-text('Solve')",
-        "a[href*='/code/practice/']",
-        "a[href*='/practice/coding/']",
-        "[class*='potd' i] button, [class*='potd' i] a",
-        "text=/Problem of the Day/i",
-    ]
+    # 1. Fallback DOM locators if banner click did not navigate
     if active_page.url.rstrip("/") == start_url and not has_code_editor(active_page):
+        potd_locators = [
+            "a:has-text('Problem of the Day')",
+            "a:has-text('POTD')",
+            "button:has-text('Solve Now')",
+            "button:has-text('Solve Problem')",
+            "button:has-text('Solve')",
+            "a:has-text('Solve Now')",
+            "a:has-text('Solve')",
+            "a[href*='/code/practice/']",
+            "a[href*='/practice/coding/']",
+            "[class*='potd' i] button, [class*='potd' i] a",
+            "text=/Problem of the Day/i",
+        ]
         for sel in potd_locators:
             loc = active_page.locator(sel)
             if loc.count() > 0:
@@ -259,6 +260,7 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
                 except Exception:
                     continue
 
+    # 2. Fallback: navigate to any problem URL discovered in XHR API responses
     if active_page.url.rstrip("/") == start_url and not has_code_editor(active_page):
         for cand_url in discovered_api_urls:
             print(f"[UNSTOP] Trying API-discovered problem URL: {cand_url}", flush=True)
@@ -318,12 +320,12 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
 
 def select_python_language(page) -> None:
     for sel in (
-        "button:has-text('Python')",
-        "div[role='button']:has-text('C++')",
-        "div[role='button']:has-text('Java')",
         "button:has-text('GCC')",
         "div:has-text('C (GCC')",
         "[class*='lang' i]",
+        "button:has-text('Python')",
+        "div[role='button']:has-text('C++')",
+        "div[role='button']:has-text('Java')",
         "select",
     ):
         loc = page.locator(sel)

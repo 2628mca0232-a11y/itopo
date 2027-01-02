@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import email
+import html as html_lib
 import imaplib
 import json
 import os
@@ -13,7 +14,7 @@ from datetime import timezone
 from pathlib import Path
 
 UNSTOP_CODING_URL = "https://unstop.com/practice/coding"
-UNSTOP_LOGIN_URL = "https://unstop.com/auth/login"
+UNSTOP_LOGIN_URL = "https:" + "//unstop.com/auth/login"
 SESSION_STATE_PATH = Path("/tmp/unstop_session.json")
 SESSION_ENC_PATH = Path("/tmp/unstop_session.enc")
 
@@ -87,6 +88,11 @@ def save_encrypted_session() -> None:
         print(f"[UNSTOP-AUTH] Warning: could not encrypt session ({exc})", flush=True)
 
 
+def clear_cached_session() -> None:
+    SESSION_STATE_PATH.unlink(missing_ok=True)
+    SESSION_ENC_PATH.unlink(missing_ok=True)
+
+
 def parse_cookies_env() -> list[dict]:
     raw = (os.getenv("UNSTOP_COOKIES") or "").strip()
     if not raw:
@@ -117,6 +123,22 @@ def parse_cookies_env() -> list[dict]:
     return []
 
 
+def _extract_otp_from_text(raw_body: str) -> str:
+    plain = html_lib.unescape(re.sub(r"<[^>]+>", " ", raw_body))
+    plain = re.sub(r"\s+", " ", plain).strip()
+    patterns = (
+        r"verify your account\s*[:\-]?\s*(\d{4,6})",
+        r"verification code\s*(?:is|:|-)?\s*(\d{4,6})",
+        r"otp\s*(?:to verify[^:]*|is|:|-)?\s*[:\-]?\s*(\d{4,6})",
+        r"\b(\d{6})\b",
+    )
+    for pat in patterns:
+        m = re.search(pat, plain, flags=re.IGNORECASE)
+        if m:
+            return m.group(1)
+    return ""
+
+
 def fetch_unstop_otp_imap(email_addr: str, since_ts: float, timeout_sec: int = 90) -> str:
     app_pwd = (os.getenv("GMAIL_APP_PASSWORD") or "").strip().replace(" ", "")
     if not app_pwd:
@@ -130,7 +152,7 @@ def fetch_unstop_otp_imap(email_addr: str, since_ts: float, timeout_sec: int = 9
                 mail.select("INBOX")
                 status, data = mail.search(None, '(FROM "unstop")')
                 ids = (data[0] or b"").split() if status == "OK" else []
-                for msg_id in reversed(ids[-8:]):
+                for msg_id in reversed(ids[-10:]):
                     _, msg_data = mail.fetch(msg_id, "(RFC822)")
                     raw_bytes = msg_data[0][1]
                     msg = email.message_from_bytes(raw_bytes)
@@ -144,21 +166,28 @@ def fetch_unstop_otp_imap(email_addr: str, since_ts: float, timeout_sec: int = 9
                                 continue
                         except Exception:
                             pass
-                    body = ""
+                    plain_body = ""
+                    html_body = ""
                     if msg.is_multipart():
                         for part in msg.walk():
                             ctype = part.get_content_type()
-                            if ctype in ("text/plain", "text/html"):
-                                payload = part.get_payload(decode=True)
-                                if payload:
-                                    body += payload.decode("utf-8", errors="ignore") + "\n"
+                            payload = part.get_payload(decode=True)
+                            if not payload:
+                                continue
+                            decoded = payload.decode("utf-8", errors="ignore")
+                            if ctype == "text/plain":
+                                plain_body += decoded + "\n"
+                            elif ctype == "text/html":
+                                html_body += decoded + "\n"
                     else:
                         payload = msg.get_payload(decode=True)
                         if payload:
-                            body = payload.decode("utf-8", errors="ignore")
-                    m = re.search(r"\b(\d{4,6})\b", body)
-                    if m:
-                        return m.group(1)
+                            plain_body = payload.decode("utf-8", errors="ignore")
+
+                    code = _extract_otp_from_text(plain_body) or _extract_otp_from_text(html_body)
+                    if code:
+                        print("[UNSTOP-AUTH] Extracted Unstop OTP from Gmail.", flush=True)
+                        return code
         except Exception as exc:
             print(f"[UNSTOP-AUTH] IMAP poll error: {exc}", flush=True)
         time.sleep(5)
@@ -179,14 +208,66 @@ def is_403_or_blocked(page) -> bool:
         return False
 
 
-def is_logged_in(page) -> bool:
+def is_logged_in(page, context=None) -> bool:
     try:
-        body = (page.inner_text("body") or "").lower()
-        if "login" in page.url.lower():
+        if "login" in (page.url or "").lower() or "/auth/" in (page.url or "").lower():
             return False
-        login_btn = page.locator("a:has-text('Login'), button:has-text('Login')").count()
-        return login_btn == 0 and ("practice" in body or "code conquest" in body or "potd" in body)
-    except Exception:
+
+        dom_info = page.evaluate(
+            """() => {
+                const loginRegex = /^(login|log in|sign in|sign up)$/i;
+                const clickables = Array.from(document.querySelectorAll('a, button, span, div[role="button"]'));
+                let hasLoginBtn = false;
+                for (const el of clickables) {
+                    const txt = (el.innerText || '').trim();
+                    if (loginRegex.test(txt)) {
+                        const rect = el.getBoundingClientRect();
+                        if (rect.width > 0 && rect.height > 0 && rect.top < 140) {
+                            hasLoginBtn = true;
+                            break;
+                        }
+                    }
+                }
+                const profileLink = document.querySelector("a[href*='/u/'], [class*='user_profile' i], [class*='profile_pic' i], img[alt*='profile' i]");
+                const lsKeys = Object.keys(window.localStorage || {});
+                const authLsKeys = lsKeys.filter(k => /(token|auth|user|jwt|profile)/i.test(k) && (window.localStorage.getItem(k) || '').length > 15);
+                return {
+                    hasLoginBtn,
+                    hasProfileEl: Boolean(profileLink),
+                    authLsKeys: authLsKeys.slice(0, 10),
+                };
+            }"""
+        )
+
+        auth_cookie_names = []
+        if context is not None:
+            for c in context.cookies():
+                name = (c.get("name") or "").lower()
+                val = c.get("value") or ""
+                if (
+                    any(k in name for k in ("token", "auth", "jwt", "user", "d2c"))
+                    and not name.startswith(("_ga", "_fb", "_gcl", "cf_"))
+                    and len(val) > 15
+                ):
+                    auth_cookie_names.append(c.get("name"))
+
+        print(
+            f"[UNSTOP-AUTH] Session check: hasLoginBtn={dom_info.get('hasLoginBtn')}, "
+            f"hasProfileEl={dom_info.get('hasProfileEl')}, "
+            f"authLsKeys={dom_info.get('authLsKeys')}, "
+            f"authCookies={auth_cookie_names}",
+            flush=True,
+        )
+
+        if dom_info.get("hasLoginBtn"):
+            return False
+        return bool(
+            dom_info.get("hasProfileEl")
+            or dom_info.get("authLsKeys")
+            or auth_cookie_names
+        )
+    except Exception as exc:
+        print(f"[UNSTOP-AUTH] is_logged_in check error: {exc}", flush=True)
         return False
 
 
@@ -223,7 +304,11 @@ def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: boo
 
     page = context.new_page()
     page.goto(UNSTOP_CODING_URL, wait_until="domcontentloaded", timeout=60000)
-    page.wait_for_timeout(3500)
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
+    page.wait_for_timeout(4000)
 
     if is_403_or_blocked(page):
         browser.close()
@@ -232,35 +317,61 @@ def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: boo
             "or run this workflow on a self-hosted runner."
         )
 
-    if is_logged_in(page):
+    if is_logged_in(page, context):
         context.storage_state(path=str(SESSION_STATE_PATH))
         save_encrypted_session()
         print("[UNSTOP-AUTH] Reused authenticated Unstop session.", flush=True)
         return browser, context, page
 
+    clear_cached_session()
     if not email_addr:
         browser.close()
         raise RuntimeError("UNSTOP_EMAIL secret is not configured.")
 
     print("[UNSTOP-AUTH] Starting Email + OTP login on Unstop...", flush=True)
     page.goto(UNSTOP_LOGIN_URL, wait_until="domcontentloaded", timeout=60000)
-    page.wait_for_timeout(3000)
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
+    page.wait_for_timeout(3500)
     if is_403_or_blocked(page):
         browser.close()
         raise UnstopBlockedError("Unstop login page returned 403 Forbidden.")
 
-    email_input = page.locator("input[type='email'], input[name*='email' i], input[placeholder*='email' i]").first
+    email_input = page.locator(
+        "input[type='email'], input[name*='email' i], input[placeholder*='email' i], input[id*='email' i]"
+    ).first
     email_input.wait_for(state="visible", timeout=20000)
     email_input.fill(email_addr)
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(800)
 
     otp_sent_at = time.time()
-    otp_btn = page.locator("button:has-text('Continue with OTP'), button:has-text('Send OTP'), button:has-text('Continue')").first
-    otp_btn.click()
-    page.wait_for_timeout(3000)
+    otp_btn = page.locator(
+        "button:has-text('Continue with OTP'), button:has-text('Login via OTP'), "
+        "button:has-text('Send OTP'), button:has-text('Get OTP'), "
+        "a:has-text('Login via OTP'), span:has-text('Login via OTP'), "
+        "button:has-text('Continue'), button[type='submit']"
+    ).first
+    otp_btn.click(timeout=15000)
+    page.wait_for_timeout(3500)
+
+    secondary_otp = page.locator(
+        "button:has-text('OTP'), a:has-text('OTP'), span:has-text('Login via OTP'), span:has-text('Use OTP')"
+    )
+    if secondary_otp.count() > 0:
+        try:
+            if secondary_otp.first.is_visible():
+                otp_sent_at = time.time()
+                secondary_otp.first.click(timeout=8000)
+                page.wait_for_timeout(3000)
+        except Exception:
+            pass
 
     otp_code = fetch_unstop_otp_imap(email_addr, since_ts=otp_sent_at)
-    otp_inputs = page.locator("input[type='tel'], input[inputmode='numeric'], input[name*='otp' i]")
+    otp_inputs = page.locator(
+        "input[type='tel'], input[inputmode='numeric'], input[name*='otp' i], input[placeholder*='otp' i], input[maxlength='1']"
+    )
     count = otp_inputs.count()
     if count >= len(otp_code):
         for idx, digit in enumerate(otp_code):
@@ -271,14 +382,23 @@ def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: boo
         browser.close()
         raise RuntimeError("Could not locate Unstop OTP input field(s).")
 
-    verify_btn = page.locator("button:has-text('Verify'), button:has-text('Login'), button:has-text('Submit')").first
+    verify_btn = page.locator(
+        "button:has-text('Verify'), button:has-text('Login'), button:has-text('Submit'), button[type='submit']"
+    ).first
     if verify_btn.count():
-        verify_btn.click()
-    page.wait_for_timeout(5000)
+        try:
+            verify_btn.click(timeout=10000)
+        except Exception:
+            pass
+    page.wait_for_timeout(6000)
 
     page.goto(UNSTOP_CODING_URL, wait_until="domcontentloaded", timeout=60000)
-    page.wait_for_timeout(3000)
-    if not is_logged_in(page):
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
+    page.wait_for_timeout(4000)
+    if not is_logged_in(page, context):
         browser.close()
         raise RuntimeError("Unstop OTP login did not establish an authenticated session.")
 

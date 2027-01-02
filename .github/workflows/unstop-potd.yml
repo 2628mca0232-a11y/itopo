@@ -141,7 +141,7 @@ jobs:
         run: |
           git config user.name "Unstop POTD Bot"
           git config user.email "bot@users.noreply.github.com"
-          git add unstop/streak_tracker.json unstop/solutions/ unstop/screenshots/ 2>/dev/null || true
+          git add unstop/streak_tracker.json unstop/solutions/ 2>/dev/null || true
           if ! git diff --staged --quiet; then
             git commit -m "Update Unstop 30-Day POTD streak tracker"
             for i in 1 2 3; do

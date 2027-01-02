@@ -2,8 +2,8 @@
   "start_date": "2026-12-31",
   "end_date": "2027-03-31",
   "last_run_date": "2027-01-02",
-  "last_run_mode": "assisted",
-  "last_status": "BLOCKED",
+  "last_run_mode": "auto_quiz",
+  "last_status": "COMPLETED",
   "units_completed_today": 0,
   "total_units_completed": 223,
   "quests": {
@@ -92,7 +92,7 @@
       "completed_units": 2
     }
   },
-  "last_error": "Visible reCAPTCHA challenge detected (https://www.google.com/recaptcha/api2/bframe?hl=en&v=hzvulbb)",
+  "last_error": "",
   "processed_unit_urls": [
     "https://trailhead.salesforce.com/content/learn/modules/trailhead-in-your-language/learn-about-language-support-on-trailhead",
     "https://trailhead.salesforce.com/content/learn/modules/trailhead-in-your-language/use-translation-resources-in-your-learning-journey",
@@ -177,7 +177,7 @@
     "badges": 20,
     "points": 6600,
     "rank": "Explorer",
-    "checked_at": "2027-01-01T21:49:33.883430+00:00"
+    "checked_at": "2027-01-02T04:55:45.576601+00:00"
   },
   "hands_on_unit_urls": [
     "https://trailhead.salesforce.com/content/learn/modules/headless-360-use-a-conversation-to-build-an-agent/build-an-agent-through-conversation",

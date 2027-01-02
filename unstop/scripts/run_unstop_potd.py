@@ -21,8 +21,10 @@ TRACKER_PATH = ROOT / "streak_tracker.json"
 SOLUTIONS_DIR = ROOT / "solutions"
 SCREENSHOTS_DIR = ROOT / "screenshots"
 CHALLENGE_DAYS = 30
-OLLAMA_CLOUD_HOST = "https:" + "//ollama.com"
-OLLAMA_LOCAL_HOST = "http:" + "//127.0.0.1:11434"
+OLLAMA_CLOUD_HOST = "https:" + "//" + "ollama" + ".com"
+OLLAMA_LOCAL_HOST = "http:" + "//" + "127.0.0.1:11434"
+UNSTOP_ORIGIN = "https:" + "//" + "unstop" + ".com/"
+UNSTOP_API_MARKER = "unstop" + ".com/api/"
 
 
 def today_ist_str() -> str:
@@ -115,44 +117,173 @@ def ask_ollama(prompt: str, temperature: float = 0.15) -> str:
     raise RuntimeError(f"All Ollama/LLM targets failed: {last_err}")
 
 
-def open_todays_potd(page) -> tuple[str, str]:
+def has_code_editor(page) -> bool:
+    try:
+        return bool(
+            page.evaluate(
+                """() => Boolean(
+                    (window.monaco && window.monaco.editor && window.monaco.editor.getModels().length)
+                    || document.querySelector('.monaco-editor')
+                    || document.querySelector('.CodeMirror')
+                    || document.querySelector('.ace_editor')
+                    || document.querySelector('textarea[class*="code" i], textarea[class*="editor" i]')
+                )"""
+            )
+        )
+    except Exception:
+        return False
+
+
+def _extract_potd_url_from_json(obj) -> str:
+    if isinstance(obj, dict):
+        for key in ("seo_url", "public_url", "url", "question_url", "problem_url"):
+            val = obj.get(key)
+            if isinstance(val, str) and any(
+                seg in val for seg in ("/code/practice/", "/practice/coding/", "coding-practice")
+            ) and val.rstrip("/") != UNSTOP_CODING_URL.rstrip("/"):
+                if val.startswith("http"):
+                    return val
+                return UNSTOP_ORIGIN + val.lstrip("/")
+        for v in obj.values():
+            found = _extract_potd_url_from_json(v)
+            if found:
+                return found
+    elif isinstance(obj, list):
+        for item in obj[:25]:
+            found = _extract_potd_url_from_json(item)
+            if found:
+                return found
+    return ""
+
+
+def open_todays_potd(page, context) -> tuple[str, str, object]:
+    captured_apis: list[str] = []
+    discovered_api_urls: list[str] = []
+
+    def on_response(resp):
+        try:
+            u = resp.url
+            if UNSTOP_API_MARKER in u and resp.status == 200:
+                captured_apis.append(u)
+                if any(k in u.lower() for k in ("potd", "coding", "practice", "question", "challenge")):
+                    ct = (resp.headers.get("content-type") or "").lower()
+                    if "json" in ct:
+                        data = resp.json()
+                        cand = _extract_potd_url_from_json(data)
+                        if cand and cand not in discovered_api_urls:
+                            discovered_api_urls.append(cand)
+        except Exception:
+            pass
+
+    page.on("response", on_response)
     page.goto(UNSTOP_CODING_URL, wait_until="domcontentloaded", timeout=60000)
-    page.wait_for_timeout(4000)
+    try:
+        page.wait_for_load_state("networkidle", timeout=20000)
+    except Exception:
+        pass
+    page.wait_for_timeout(5000)
+
+    page.evaluate("window.scrollBy(0, 600)")
+    page.wait_for_timeout(2000)
+    page.evaluate("window.scrollTo(0, 0)")
+    page.wait_for_timeout(1500)
+
+    active_page = page
+    start_url = page.url.rstrip("/")
 
     potd_locators = [
         "a:has-text('Problem of the Day')",
         "a:has-text('POTD')",
         "button:has-text('Solve Now')",
         "button:has-text('Solve Problem')",
+        "button:has-text('Solve')",
+        "a:has-text('Solve Now')",
+        "a:has-text('Solve')",
         "a[href*='/code/practice/']",
         "a[href*='/practice/coding/']",
+        "[class*='potd' i] button, [class*='potd' i] a",
+        "text=/Problem of the Day/i",
     ]
     for sel in potd_locators:
-        loc = page.locator(sel)
+        loc = active_page.locator(sel)
         if loc.count() > 0:
             try:
+                pages_before = len(context.pages)
                 loc.first.scroll_into_view_if_needed(timeout=5000)
                 loc.first.click(timeout=10000)
-                page.wait_for_timeout(4000)
-                break
+                active_page.wait_for_timeout(4500)
+                if len(context.pages) > pages_before:
+                    active_page = context.pages[-1]
+                    active_page.wait_for_load_state("domcontentloaded", timeout=30000)
+                    active_page.wait_for_timeout(3000)
+                if active_page.url.rstrip("/") != start_url or has_code_editor(active_page):
+                    print(f"[UNSTOP] Navigated via selector `{sel}` -> {active_page.url}", flush=True)
+                    break
             except Exception:
                 continue
 
+    if active_page.url.rstrip("/") == start_url and not has_code_editor(active_page):
+        for cand_url in discovered_api_urls:
+            print(f"[UNSTOP] Trying API-discovered problem URL: {cand_url}", flush=True)
+            active_page.goto(cand_url, wait_until="domcontentloaded", timeout=60000)
+            try:
+                active_page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                pass
+            active_page.wait_for_timeout(4000)
+            if has_code_editor(active_page):
+                break
+
+    for _ in range(5):
+        if has_code_editor(active_page):
+            break
+        active_page.wait_for_timeout(3000)
+
+    if not has_code_editor(active_page):
+        diag = active_page.evaluate(
+            """() => {
+                const links = Array.from(document.querySelectorAll('a[href], button'))
+                    .map(el => ({
+                        tag: el.tagName,
+                        text: (el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60),
+                        href: el.getAttribute('href') || ''
+                    }))
+                    .filter(x => x.text || x.href)
+                    .slice(0, 30);
+                return {
+                    url: location.href,
+                    title: document.title,
+                    bodyHead: (document.body ? document.body.innerText : '').slice(0, 1000),
+                    links
+                };
+            }"""
+        )
+        print(f"[UNSTOP-DEBUG] Captured APIs ({len(captured_apis)}): {captured_apis[:15]}", flush=True)
+        print(f"[UNSTOP-DEBUG] API candidate URLs: {discovered_api_urls[:5]}", flush=True)
+        print(f"[UNSTOP-DEBUG] Page state: url={diag.get('url')} title={diag.get('title')}", flush=True)
+        print(f"[UNSTOP-DEBUG] Links/Buttons: {json.dumps(diag.get('links', []), ensure_ascii=False)}", flush=True)
+        print(f"[UNSTOP-DEBUG] Body head: {diag.get('bodyHead', '')!r}", flush=True)
+        active_page.screenshot(path=str(ROOT / "debug_unstop_failure.png"), full_page=False)
+        raise RuntimeError(
+            f"Could not open an Unstop problem page with a code editor (stayed at {active_page.url})."
+        )
+
     title = ""
     for h_sel in ("h1", "h2", "[class*='title' i]"):
-        loc = page.locator(h_sel)
+        loc = active_page.locator(h_sel)
         if loc.count() > 0:
             txt = (loc.first.inner_text() or "").strip()
             if len(txt) >= 3:
                 title = txt.splitlines()[0].strip()
                 break
-    return title or "Unstop POTD", page.url
+    return title or "Unstop POTD", active_page.url, active_page
 
 
 def select_python_language(page) -> None:
     for sel in (
         "button:has-text('Python')",
         "div[role='button']:has-text('C++')",
+        "div[role='button']:has-text('Java')",
         "select",
     ):
         loc = page.locator(sel)
@@ -188,6 +319,10 @@ def read_editor_code(page) -> str:
                 }
                 const cm = document.querySelector('.CodeMirror');
                 if (cm && cm.CodeMirror) return cm.CodeMirror.getValue();
+                const aceEl = document.querySelector('.ace_editor');
+                if (aceEl && window.ace) return window.ace.edit(aceEl).getValue();
+                const monacoLines = document.querySelector('.monaco-editor .view-lines');
+                if (monacoLines) return monacoLines.innerText;
                 const ta = document.querySelector('textarea');
                 return ta ? ta.value : '';
             }"""
@@ -213,17 +348,31 @@ def write_editor_code(page, code: str) -> bool:
                     cm.CodeMirror.setValue(code);
                     return true;
                 }
-                const ta = document.querySelector('textarea');
-                if (ta) {
-                    ta.value = code;
-                    ta.dispatchEvent(new Event('input', { bubbles: true }));
+                const aceEl = document.querySelector('.ace_editor');
+                if (aceEl && window.ace) {
+                    window.ace.edit(aceEl).setValue(code, -1);
                     return true;
                 }
                 return false;
             }""",
             code,
         )
-        return bool(ok)
+        if ok:
+            return True
+
+        monaco_el = page.locator(".monaco-editor .view-lines, .monaco-editor").first
+        if monaco_el.count() > 0:
+            monaco_el.click(timeout=5000)
+            page.keyboard.press("Control+A")
+            page.keyboard.press("Backspace")
+            page.keyboard.insert_text(code)
+            return True
+
+        ta = page.locator("textarea").first
+        if ta.count() > 0:
+            ta.fill(code)
+            return True
+        return False
     except Exception:
         return False
 
@@ -260,14 +409,14 @@ def main() -> None:
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
-        browser, _, page = open_authenticated_session(p, email_addr, prefer_saved=True)
+        browser, context, page = open_authenticated_session(p, email_addr, prefer_saved=True)
         try:
-            title, problem_url = open_todays_potd(page)
+            title, problem_url, active_page = open_todays_potd(page, context)
             print(f"[UNSTOP] Today's POTD: {title} -> {problem_url}", flush=True)
-            select_python_language(page)
+            select_python_language(active_page)
 
-            statement = (page.inner_text("body") or "")[:9000]
-            starter = read_editor_code(page)
+            statement = (active_page.inner_text("body") or "")[:9000]
+            starter = read_editor_code(active_page)
             feedback = ""
             solved = False
             final_code = ""
@@ -287,15 +436,15 @@ def main() -> None:
 
                 raw = ask_ollama(prompt, temperature=0.1 if attempt == 1 else 0.25)
                 final_code = sanitize_code(raw)
-                if not write_editor_code(page, final_code):
+                if not write_editor_code(active_page, final_code):
                     raise RuntimeError("Could not inject code into Unstop code editor.")
-                page.wait_for_timeout(1200)
+                active_page.wait_for_timeout(1200)
 
-                submit_btn = page.locator("button:has-text('Submit'), button:has-text('Submit Code')").first
+                submit_btn = active_page.locator("button:has-text('Submit'), button:has-text('Submit Code')").first
                 submit_btn.click(timeout=15000)
-                page.wait_for_timeout(10000)
+                active_page.wait_for_timeout(10000)
 
-                body_after = page.inner_text("body") or ""
+                body_after = active_page.inner_text("body") or ""
                 if submission_accepted(body_after):
                     solved = True
                     print(f"[UNSTOP] Accepted on attempt {attempt}!", flush=True)
@@ -304,15 +453,15 @@ def main() -> None:
                 print(f"[UNSTOP] Attempt {attempt} not accepted yet; retrying...", flush=True)
 
             if not solved:
-                page.screenshot(path=str(ROOT / "debug_unstop_failure.png"), full_page=False)
+                active_page.screenshot(path=str(ROOT / "debug_unstop_failure.png"), full_page=False)
                 raise RuntimeError(f"Unstop POTD '{title}' was not accepted after 3 attempts.")
 
             slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")[:50] or "potd"
             sol_file = SOLUTIONS_DIR / f"{today}_{slug}.py"
             sol_file.write_text(final_code, encoding="utf-8")
-            page.screenshot(path=str(SCREENSHOTS_DIR / f"{today}_accepted.png"), full_page=False)
+            active_page.screenshot(path=str(SCREENSHOTS_DIR / f"{today}_accepted.png"), full_page=False)
 
-            live_streak = parse_unstop_streak(page)
+            live_streak = parse_unstop_streak(active_page)
             tracker["last_solved_date"] = today
             tracker["last_problem"] = title
             tracker["last_problem_url"] = problem_url

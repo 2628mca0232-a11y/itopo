@@ -18,7 +18,7 @@ TRACKER_PATH = ROOT / "streak_tracker.json"
 
 def send_resend_email(subject: str, html_body: str, text_body: str) -> None:
     api_key = (os.getenv("RESEND_API_KEY") or "").strip()
-    to_email = (os.getenv("RESEND_TO_EMAIL") or "rajshekharverma286@gmail.com").strip()
+    to_email = (os.getenv("RESEND_TO_EMAIL") or "").strip()
     if not api_key:
         print("[VERIFY] RESEND_API_KEY not set; skipping email.")
         return
@@ -45,7 +45,7 @@ def send_resend_email(subject: str, html_body: str, text_body: str) -> None:
 
 def main() -> None:
     today = datetime.now(IST).strftime("%Y-%m-%d")
-    email_addr = (os.getenv("TUF_EMAIL") or "aman.data499@gmail.com").strip()
+    email_addr = (os.getenv("TUF_EMAIL") or "").strip()
     run_mode = os.getenv("RUN_MODE", "DAILY SOLVER")
     notify_only_if_not_done = os.getenv("NOTIFY_ONLY_IF_NOT_DONE", "false").lower() == "true"
     run_url = os.getenv("RUN_URL", "")

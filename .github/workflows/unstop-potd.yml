@@ -1,0 +1,161 @@
+name: Daily Unstop 30-Day POTD Automation
+
+on:
+  schedule:
+    - cron: '0 5 * * *'   # 10:30 AM IST — primary daily solve
+    - cron: '17 7 * * *'  # 12:47 PM IST — midday retry if not solved
+    - cron: '47 10 * * *' # 4:17 PM IST  — afternoon retry
+    - cron: '17 14 * * *' # 7:47 PM IST  — evening retry
+    - cron: '47 16 * * *' # 10:17 PM IST — final night retry
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: unstop-potd-daily
+  cancel-in-progress: false
+
+jobs:
+  solve-unstop-potd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Syntax check Unstop scripts
+        working-directory: unstop
+        run: python -m py_compile scripts/*.py
+
+      - name: Precheck whether today's Unstop POTD or 30-day challenge is done
+        id: precheck
+        working-directory: unstop
+        run: |
+          cp streak_tracker.json /tmp/before_unstop_tracker.json 2>/dev/null || echo '{}' > /tmp/before_unstop_tracker.json
+          python - <<'EOF'
+          import json, os
+          from datetime import datetime, timedelta, timezone
+          today_ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
+          done = False
+          if os.path.exists("streak_tracker.json"):
+              try:
+                  d = json.load(open("streak_tracker.json", encoding="utf-8"))
+                  done = (
+                      d.get("last_solved_date") == today_ist
+                      or int(d.get("total_solved", 0)) >= int(d.get("challenge_days", 30))
+                  )
+              except Exception:
+                  pass
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"already_done={'true' if done else 'false'}\n")
+          print(f"Precheck: today_ist={today_ist}, already_done={done}")
+          EOF
+
+      - name: Install Playwright
+        id: install-deps
+        if: steps.precheck.outputs.already_done != 'true'
+        run: |
+          pip install playwright
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Cache Shared Ollama Models
+        if: steps.precheck.outputs.already_done != 'true'
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: ~/.ollama/models
+          key: ollama-models-v1-qwen2.5-coder-7b
+          restore-keys: |
+            ollama-models-v1-
+
+      - name: Start Built-in Ollama fallback if no Ollama Cloud/Host key is configured
+        if: steps.precheck.outputs.already_done != 'true'
+        env:
+          OLLAMA_HOST: ${{ secrets.OLLAMA_HOST }}
+          OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY || secrets.LLM_API_KEY }}
+          OLLAMA_MODEL: ${{ secrets.OLLAMA_MODEL }}
+        run: |
+          if [ -z "$OLLAMA_HOST" ] && [ -z "$OLLAMA_API_KEY" ]; then
+            MODEL="${OLLAMA_MODEL:-qwen2.5-coder:7b}"
+            OLLAMA_INSTALL_URL="https:""//ollama.com/install.sh"
+            curl -fsSL "$OLLAMA_INSTALL_URL" | sh
+            if ! ollama list > /dev/null 2>&1; then
+              nohup ollama serve > /tmp/ollama.log 2>&1 &
+              for i in $(seq 1 30); do
+                ollama list > /dev/null 2>&1 && break
+                sleep 1
+              done
+            fi
+            ollama pull "$MODEL"
+          fi
+
+      - name: Cache Unstop Session State
+        if: steps.precheck.outputs.already_done != 'true'
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: /tmp/unstop_session.enc
+          key: unstop-session-v1-${{ github.run_id }}
+          restore-keys: |
+            unstop-session-v1-
+
+      - name: Run Daily Unstop 30-Day POTD Bot
+        id: solver
+        if: steps.precheck.outputs.already_done != 'true'
+        working-directory: unstop
+        env:
+          UNSTOP_EMAIL: ${{ secrets.UNSTOP_EMAIL || secrets.TRAILHEAD_EMAIL }}
+          UNSTOP_COOKIES: ${{ secrets.UNSTOP_COOKIES }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
+          OLLAMA_HOST: ${{ secrets.OLLAMA_HOST }}
+          OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY || secrets.LLM_API_KEY }}
+          OLLAMA_MODEL: ${{ secrets.OLLAMA_MODEL }}
+        run: |
+          set -o pipefail
+          xvfb-run -a --server-args="-screen 0 1440x900x24" python -u scripts/run_unstop_potd.py 2>&1 | tee /tmp/unstop_solver.log
+
+      - name: Upload Debug Screenshots on Failure
+        if: failure() && steps.precheck.outputs.already_done != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unstop-debug-screenshots
+          path: unstop/debug_*.png
+          if-no-files-found: ignore
+
+      - name: Commit Updated Streak Tracker
+        if: always() && steps.precheck.outputs.already_done != 'true'
+        run: |
+          git config user.name "Unstop POTD Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add unstop/streak_tracker.json unstop/solutions/ unstop/screenshots/ 2>/dev/null || true
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Unstop 30-Day POTD streak tracker"
+            for i in 1 2 3; do
+              git pull --rebase --autostash && git push && break
+              sleep 5
+            done
+          fi
+
+      - name: Independent Unstop Verify & Email via Resend
+        if: always() && steps.precheck.outputs.already_done != 'true' && steps.install-deps.outcome == 'success'
+        working-directory: unstop
+        env:
+          UNSTOP_EMAIL: ${{ secrets.UNSTOP_EMAIL || secrets.TRAILHEAD_EMAIL }}
+          UNSTOP_COOKIES: ${{ secrets.UNSTOP_COOKIES }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL }}
+          RUN_MODE: 'DAILY SOLVER'
+          NOTIFY_ONLY_IF_NOT_DONE: 'false'
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: xvfb-run -a --server-args="-screen 0 1440x900x24" python -u scripts/verify_and_notify.py

@@ -618,7 +618,7 @@ def wait_for_judge_verdict(page, before_text: str, timeout_s: int = 36) -> tuple
         if step == 0:
             click_confirm_if_present(page)
         last_body = page.inner_text("body") or ""
-       new_diff = extract_verdict_snippet(before_text, last_body).lower()
+        new_diff = extract_verdict_snippet(before_text, last_body).lower()
         if any(p in new_diff for p in pending_markers):
             saw_pending = True
             continue

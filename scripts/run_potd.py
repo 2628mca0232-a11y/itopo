@@ -23,7 +23,7 @@ START_DATE = date(2026, 12, 24)
 END_DATE = date(2027, 1, 16)
 TRACKER_PATH = Path("streak_tracker.json")
 TARGET_HANDLE = "amandapki0"
-FORBIDDEN_HANDLE = "rajshekharil5g"
+FORBIDDEN_HANDLE = os.getenv("FORBIDDEN_HANDLE", "")
 DEFAULT_MODEL = "qwen2.5-coder:7b"
 
 BASELINE = {

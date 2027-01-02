@@ -108,7 +108,7 @@ jobs:
         if: steps.precheck.outputs.already_done != 'true'
         working-directory: takeuforward
         env:
-          TUF_EMAIL: ${{ secrets.TUF_EMAIL }}
+          TUF_EMAIL: ${{ secrets.TUF_EMAIL || secrets.UNSTOP_EMAIL }}
           TUF_COOKIES: ${{ secrets.TUF_COOKIES }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
@@ -145,7 +145,7 @@ jobs:
         if: always() && steps.precheck.outputs.already_done != 'true' && steps.install-deps.outcome == 'success'
         working-directory: takeuforward
         env:
-          TUF_EMAIL: ${{ secrets.TUF_EMAIL }}
+          TUF_EMAIL: ${{ secrets.TUF_EMAIL || secrets.UNSTOP_EMAIL }}
           TUF_COOKIES: ${{ secrets.TUF_COOKIES }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}

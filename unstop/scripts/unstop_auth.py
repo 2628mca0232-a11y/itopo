@@ -416,6 +416,68 @@ def _fill_otp_inputs(page, otp_code: str) -> bool:
     return False
 
 
+def _complete_signup_if_needed(page) -> None:
+    if "/auth/signup" not in (page.url or "").lower():
+        return
+
+    first_name = (os.getenv("UNSTOP_FIRST_NAME") or "").strip()
+    last_name = (os.getenv("UNSTOP_LAST_NAME") or "").strip()
+    mobile = (os.getenv("UNSTOP_MOBILE") or "").strip()
+    gender = (os.getenv("UNSTOP_GENDER") or "Male").strip()
+
+    if not first_name or not mobile:
+        print(
+            "[UNSTOP-AUTH] Unstop redirected to /auth/signup. Complete candidate onboarding once "
+            "in browser or configure UNSTOP_FIRST_NAME, UNSTOP_LAST_NAME, UNSTOP_MOBILE, "
+            "and UNSTOP_GENDER in GitHub Secrets.",
+            flush=True,
+        )
+        return
+
+    print("[UNSTOP-AUTH] Filling Unstop candidate onboarding form from GitHub Secrets...", flush=True)
+    for sel, val in (
+        ("input[placeholder*='First' i]:visible, input[name*='first' i]:visible, input[formcontrolname*='first' i]:visible", first_name),
+        ("input[placeholder*='Last' i]:visible, input[name*='last' i]:visible, input[formcontrolname*='last' i]:visible", last_name),
+        ("input[type='tel']:visible, input[placeholder*='Mobile' i]:visible, input[name*='mobile' i]:visible, input[formcontrolname*='mobile' i]:visible", mobile),
+    ):
+        if not val:
+            continue
+        loc = page.locator(sel).first
+        if loc.count() > 0:
+            try:
+                loc.click(timeout=5000)
+                loc.fill(val)
+                page.wait_for_timeout(400)
+            except Exception as exc:
+                print(f"[UNSTOP-AUTH] Signup field fill warning ({sel}): {exc}", flush=True)
+
+    gender_loc = page.locator(
+        f"button:has-text('{gender}'):visible, label:has-text('{gender}'):visible, "
+        f"div[role='button']:has-text('{gender}'):visible, span:has-text('{gender}'):visible"
+    ).first
+    if gender_loc.count() > 0:
+        try:
+            gender_loc.click(timeout=5000)
+            page.wait_for_timeout(500)
+        except Exception as exc:
+            print(f"[UNSTOP-AUTH] Gender select warning: {exc}", flush=True)
+
+    cont_btn = page.locator(
+        "button:has-text('Continue'):visible, button:has-text('Submit'):visible, button[type='submit']:visible"
+    ).first
+    if cont_btn.count() > 0:
+        try:
+            cont_btn.click(timeout=10000)
+        except Exception as exc:
+            print(f"[UNSTOP-AUTH] Signup Continue click warning: {exc}", flush=True)
+
+    for _ in range(5):
+        page.wait_for_timeout(2000)
+        if "/auth/signup" not in (page.url or "").lower():
+            break
+    print(f"[UNSTOP-AUTH] Post-signup URL: {page.url}", flush=True)
+
+
 def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: bool = True):
     if prefer_saved:
         restore_encrypted_session()
@@ -552,9 +614,11 @@ def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: boo
             break
 
     print(f"[UNSTOP-AUTH] Post-OTP URL: {page.url}", flush=True)
+        _complete_signup_if_needed(page)
+
     if "/auth/" in (page.url or "").lower() or "login" in (page.url or "").lower():
         snippet = (page.inner_text("body") or "").strip().replace("\n", " ")[:500]
-        print(f"[UNSTOP-AUTH] Still on login page. Body snippet: {snippet!r}", flush=True)
+        print(f"[UNSTOP-AUTH] Still on auth page. Body snippet: {snippet!r}", flush=True)
 
     page.goto(UNSTOP_CODING_URL, wait_until="domcontentloaded", timeout=60000)
     try:

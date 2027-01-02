@@ -19,7 +19,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 ROOT = Path(__file__).resolve().parent.parent
 TRACKER_PATH = ROOT / "streak_tracker.json"
 SOLUTIONS_DIR = ROOT / "solutions"
-SCREENSHOTS_DIR = ROOT / "screenshots"
 CHALLENGE_DAYS = 30
 OLLAMA_CLOUD_HOST = "https:" + "//" + "ollama" + ".com"
 OLLAMA_LOCAL_HOST = "http:" + "//" + "127.0.0.1:11434"
@@ -197,20 +196,20 @@ def extract_problem_title(page) -> str:
 
 def open_todays_potd(page, context) -> tuple[str, str, object]:
     captured_apis: list[str] = []
-    discovered_api_urls: list[str] = []
+    discovered_potd_urls: list[str] = []
 
     def on_response(resp):
         try:
             u = resp.url
             if UNSTOP_API_MARKER in u and resp.status == 200:
                 captured_apis.append(u)
-                if any(k in u.lower() for k in ("potd", "coding", "practice", "question", "challenge")):
+                if any(k in u.lower() for k in ("potd", "problem-of-the-day", "daily")):
                     ct = (resp.headers.get("content-type") or "").lower()
                     if "json" in ct:
                         data = resp.json()
                         cand = _extract_potd_url_from_json(data)
-                        if cand and cand not in discovered_api_urls:
-                            discovered_api_urls.append(cand)
+                        if cand and cand not in discovered_potd_urls:
+                            discovered_potd_urls.append(cand)
         except Exception:
             pass
 
@@ -220,20 +219,21 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
         page.wait_for_load_state("networkidle", timeout=20000)
     except Exception:
         pass
-    page.wait_for_timeout(5000)
+    page.wait_for_timeout(4000)
 
-    page.evaluate("window.scrollBy(0, 600)")
-    page.wait_for_timeout(2000)
-    page.evaluate("window.scrollTo(0, 0)")
-    page.wait_for_timeout(1500)
+    try:
+        page.locator("text=/Problem of the day/i").first.wait_for(state="visible", timeout=12000)
+        page.wait_for_timeout(1500)
+    except Exception:
+        pass
 
     active_page = page
     start_url = page.url.rstrip("/")
 
-    # 0. Click the exact Solve button inside the "Problem of the day" banner card
+    # 0. Strictly click the Solve button inside the compact "Problem of the day" banner card
     try:
         pages_before = len(context.pages)
-        clicked_banner = active_page.evaluate(
+        banner_result = active_page.evaluate(
             """() => {
                 const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
                 let node;
@@ -241,45 +241,45 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
                     if (/problem of the day/i.test(node.textContent || '')) {
                         let el = node.parentElement;
                         for (let i = 0; i < 6 && el; i++) {
-                            const btn = Array.from(el.querySelectorAll('button, a')).find(
-                                b => /^solve/i.test((b.innerText || '').trim())
+                            const rect = el.getBoundingClientRect();
+                            if (rect.height > 360) break;
+                            const btns = Array.from(el.querySelectorAll('button, a, [role="button"]')).filter(
+                                b => /^solve(\\s+now|\\s+problem)?$/i.test((b.innerText || '').trim())
                             );
-                            if (btn) {
-                                btn.scrollIntoView({ block: 'center' });
-                                btn.click();
-                                return true;
+                            if (btns.length === 1) {
+                                const bannerText = (el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 160);
+                                btns[0].scrollIntoView({ block: 'center' });
+                                btns[0].click();
+                                return { clicked: true, bannerText };
                             }
                             el = el.parentElement;
                         }
                     }
                 }
-                return false;
+                return { clicked: false, bannerText: '' };
             }"""
         )
-        if clicked_banner:
+        if banner_result and banner_result.get("clicked"):
             active_page.wait_for_timeout(4500)
             if len(context.pages) > pages_before:
                 active_page = context.pages[-1]
                 active_page.wait_for_load_state("domcontentloaded", timeout=30000)
                 active_page.wait_for_timeout(3000)
-            print(f"[UNSTOP] Clicked POTD banner Solve button -> {active_page.url}", flush=True)
+            print(
+                f"[UNSTOP] Clicked POTD banner ({banner_result.get('bannerText')!r}) -> {active_page.url}",
+                flush=True,
+            )
+        else:
+            print("[UNSTOP] Strict POTD banner card Solve button not found on first pass.", flush=True)
     except Exception as exc:
         print(f"[UNSTOP] POTD banner click attempt failed: {exc}", flush=True)
 
-    # 1. Fallback DOM locators if banner click did not navigate
+    # 1. Fallback: only POTD-specific DOM selectors (never generic table 'Solve' buttons)
     if active_page.url.rstrip("/") == start_url and not has_code_editor(active_page):
         potd_locators = [
+            "[class*='potd' i] button:has-text('Solve'), [class*='potd' i] a:has-text('Solve')",
             "a:has-text('Problem of the Day')",
             "a:has-text('POTD')",
-            "button:has-text('Solve Now')",
-            "button:has-text('Solve Problem')",
-            "button:has-text('Solve')",
-            "a:has-text('Solve Now')",
-            "a:has-text('Solve')",
-            "a[href*='/code/practice/']",
-            "a[href*='/practice/coding/']",
-            "[class*='potd' i] button, [class*='potd' i] a",
-            "text=/Problem of the Day/i",
         ]
         for sel in potd_locators:
             loc = active_page.locator(sel)
@@ -294,15 +294,15 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
                         active_page.wait_for_load_state("domcontentloaded", timeout=30000)
                         active_page.wait_for_timeout(3000)
                     if active_page.url.rstrip("/") != start_url or has_code_editor(active_page):
-                        print(f"[UNSTOP] Navigated via selector `{sel}` -> {active_page.url}", flush=True)
+                        print(f"[UNSTOP] Navigated via POTD selector `{sel}` -> {active_page.url}", flush=True)
                         break
                 except Exception:
                     continue
 
-    # 2. Fallback: navigate to any problem URL discovered in XHR API responses
+    # 2. Fallback: navigate to any POTD-specific URL discovered in XHR API responses
     if active_page.url.rstrip("/") == start_url and not has_code_editor(active_page):
-        for cand_url in discovered_api_urls:
-            print(f"[UNSTOP] Trying API-discovered problem URL: {cand_url}", flush=True)
+        for cand_url in discovered_potd_urls:
+            print(f"[UNSTOP] Trying API-discovered POTD URL: {cand_url}", flush=True)
             active_page.goto(cand_url, wait_until="domcontentloaded", timeout=60000)
             try:
                 active_page.wait_for_load_state("networkidle", timeout=15000)
@@ -337,13 +337,13 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
             }"""
         )
         print(f"[UNSTOP-DEBUG] Captured APIs ({len(captured_apis)}): {captured_apis[:15]}", flush=True)
-        print(f"[UNSTOP-DEBUG] API candidate URLs: {discovered_api_urls[:5]}", flush=True)
+        print(f"[UNSTOP-DEBUG] API POTD candidate URLs: {discovered_potd_urls[:5]}", flush=True)
         print(f"[UNSTOP-DEBUG] Page state: url={diag.get('url')} title={diag.get('title')}", flush=True)
         print(f"[UNSTOP-DEBUG] Links/Buttons: {json.dumps(diag.get('links', []), ensure_ascii=False)}", flush=True)
         print(f"[UNSTOP-DEBUG] Body head: {diag.get('bodyHead', '')!r}", flush=True)
         active_page.screenshot(path=str(ROOT / "debug_unstop_failure.png"), full_page=False)
         raise RuntimeError(
-            f"Could not open an Unstop problem page with a code editor (stayed at {active_page.url})."
+            f"Could not open today's Unstop POTD page with a code editor (stayed at {active_page.url})."
         )
 
     title = extract_problem_title(active_page)
@@ -647,7 +647,6 @@ def main() -> None:
 
     email_addr = (os.getenv("UNSTOP_EMAIL") or os.getenv("TRAILHEAD_EMAIL") or "").strip()
     SOLUTIONS_DIR.mkdir(parents=True, exist_ok=True)
-    SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
     from playwright.sync_api import sync_playwright
 
@@ -722,7 +721,6 @@ def main() -> None:
             slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")[:50] or "potd"
             sol_file = SOLUTIONS_DIR / f"{today}_{slug}{file_ext}"
             sol_file.write_text(final_code, encoding="utf-8")
-            active_page.screenshot(path=str(SCREENSHOTS_DIR / f"{today}_accepted.png"), full_page=False)
 
             live_streak = parse_unstop_streak(active_page)
             tracker["last_solved_date"] = today

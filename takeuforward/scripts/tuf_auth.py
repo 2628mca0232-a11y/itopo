@@ -221,7 +221,7 @@ def _poll_gmail_api_once(token_json: str, after_epoch: float) -> Optional[str]:
 
 
 def fetch_tuf_otp(after_epoch: float, timeout_s: int = 120, poll_s: int = 5) -> str:
-    email_addr = (os.getenv("TUF_EMAIL") or "aman.data499@gmail.com").strip()
+    email_addr = (os.getenv("TUF_EMAIL") or "").strip()
     app_password = (os.getenv("GMAIL_APP_PASSWORD") or "").strip()
     token_json = (os.getenv("GMAIL_TOKEN_JSON") or "").strip()
 

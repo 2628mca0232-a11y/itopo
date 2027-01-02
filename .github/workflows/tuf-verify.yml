@@ -49,12 +49,12 @@ jobs:
       - name: Independent TUF Verify & Email via Resend
         working-directory: takeuforward
         env:
-          TUF_EMAIL: ${{ secrets.TUF_EMAIL || 'aman.data499@gmail.com' }}
+          TUF_EMAIL: ${{ secrets.TUF_EMAIL }}
           TUF_COOKIES: ${{ secrets.TUF_COOKIES }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL || 'rajshekharverma286@gmail.com' }}
+          RESEND_TO_EMAIL: ${{ secrets.RESEND_TO_EMAIL }}
           RUN_MODE: 'WATCHDOG'
           NOTIFY_ONLY_IF_NOT_DONE: ${{ inputs.force_email && 'false' || 'true' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

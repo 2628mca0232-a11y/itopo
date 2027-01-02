@@ -1,9 +1,11 @@
 {
   "challenge_days": 30,
-  "streak_days": 0,
-  "total_solved": 0,
-  "last_solved_date": "",
-  "last_problem": "",
-  "last_problem_url": "",
-  "solved_dates": []
+  "streak_days": 1,
+  "total_solved": 1,
+  "last_solved_date": "2027-01-02",
+  "last_problem": "Basement Corridor Ledger",
+  "last_problem_url": "https://unstop.com/code/practice/684621",
+  "solved_dates": [
+    "2027-01-02"
+  ]
 }

@@ -162,7 +162,7 @@ def fetch_unstop_otp_imap(email_addr: str, since_ts: float, timeout_sec: int = 9
                             msg_dt = email.utils.parsedate_to_datetime(date_hdr)
                             if msg_dt.tzinfo is None:
                                 msg_dt = msg_dt.replace(tzinfo=timezone.utc)
-                            if msg_dt.timestamp() < since_ts - 30:
+                            if msg_dt.timestamp() < since_ts - 15:
                                 continue
                         except Exception:
                             pass
@@ -186,7 +186,7 @@ def fetch_unstop_otp_imap(email_addr: str, since_ts: float, timeout_sec: int = 9
 
                     code = _extract_otp_from_text(plain_body) or _extract_otp_from_text(html_body)
                     if code:
-                        print("[UNSTOP-AUTH] Extracted Unstop OTP from Gmail.", flush=True)
+                        print(f"[UNSTOP-AUTH] Extracted {len(code)}-digit Unstop OTP from Gmail.", flush=True)
                         return code
         except Exception as exc:
             print(f"[UNSTOP-AUTH] IMAP poll error: {exc}", flush=True)
@@ -210,7 +210,9 @@ def is_403_or_blocked(page) -> bool:
 
 def is_logged_in(page, context=None) -> bool:
     try:
-        if "login" in (page.url or "").lower() or "/auth/" in (page.url or "").lower():
+        cur_url = page.url or ""
+        if "login" in cur_url.lower() or "/auth/" in cur_url.lower():
+            print(f"[UNSTOP-AUTH] Session check: still on auth URL ({cur_url})", flush=True)
             return False
 
         dom_info = page.evaluate(
@@ -239,20 +241,22 @@ def is_logged_in(page, context=None) -> bool:
             }"""
         )
 
+        ignored_cookies = {"xsrf-token", "usermatchhistory"}
         auth_cookie_names = []
         if context is not None:
             for c in context.cookies():
                 name = (c.get("name") or "").lower()
                 val = c.get("value") or ""
                 if (
-                    any(k in name for k in ("token", "auth", "jwt", "user", "d2c"))
+                    name not in ignored_cookies
+                    and any(k in name for k in ("token", "auth", "jwt", "user", "d2c", "unstop"))
                     and not name.startswith(("_ga", "_fb", "_gcl", "cf_"))
                     and len(val) > 15
                 ):
                     auth_cookie_names.append(c.get("name"))
 
         print(
-            f"[UNSTOP-AUTH] Session check: hasLoginBtn={dom_info.get('hasLoginBtn')}, "
+            f"[UNSTOP-AUTH] Session check: url={cur_url} hasLoginBtn={dom_info.get('hasLoginBtn')}, "
             f"hasProfileEl={dom_info.get('hasProfileEl')}, "
             f"authLsKeys={dom_info.get('authLsKeys')}, "
             f"authCookies={auth_cookie_names}",
@@ -269,6 +273,38 @@ def is_logged_in(page, context=None) -> bool:
     except Exception as exc:
         print(f"[UNSTOP-AUTH] is_logged_in check error: {exc}", flush=True)
         return False
+
+
+def _fill_otp_inputs(page, otp_code: str) -> bool:
+    selectors = [
+        "[class*='otp' i] input:visible",
+        "input[autocomplete='one-time-code']:visible",
+        "input[maxlength='1']:visible",
+        "input[name*='otp' i]:visible",
+        "input[placeholder*='otp' i]:visible",
+        "input[inputmode='numeric']:visible",
+        "input[type='tel']:visible",
+    ]
+    for sel in selectors:
+        loc = page.locator(sel)
+        cnt = loc.count()
+        if cnt == 0:
+            continue
+        print(f"[UNSTOP-AUTH] Found {cnt} visible OTP input(s) via `{sel}`.", flush=True)
+        if cnt >= len(otp_code):
+            for idx, digit in enumerate(otp_code):
+                box = loc.nth(idx)
+                box.click(timeout=5000)
+                box.fill("")
+                page.keyboard.type(digit, delay=60)
+            return True
+        if cnt == 1:
+            box = loc.first
+            box.click(timeout=5000)
+            box.fill("")
+            page.keyboard.type(otp_code, delay=60)
+            return True
+    return False
 
 
 def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: bool = True):
@@ -340,28 +376,33 @@ def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: boo
         raise UnstopBlockedError("Unstop login page returned 403 Forbidden.")
 
     email_input = page.locator(
-        "input[type='email'], input[name*='email' i], input[placeholder*='email' i], input[id*='email' i]"
+        "input[type='email']:visible, input[name*='email' i]:visible, input[placeholder*='email' i]:visible, input[id*='email' i]:visible"
     ).first
     email_input.wait_for(state="visible", timeout=20000)
+    email_input.click()
     email_input.fill(email_addr)
     page.wait_for_timeout(800)
 
     otp_sent_at = time.time()
     otp_btn = page.locator(
-        "button:has-text('Continue with OTP'), button:has-text('Login via OTP'), "
-        "button:has-text('Send OTP'), button:has-text('Get OTP'), "
-        "a:has-text('Login via OTP'), span:has-text('Login via OTP'), "
-        "button:has-text('Continue'), button[type='submit']"
+        "button:has-text('Continue with OTP'):visible, button:has-text('Login via OTP'):visible, "
+        "button:has-text('Send OTP'):visible, button:has-text('Get OTP'):visible, "
+        "a:has-text('Login via OTP'):visible, span:has-text('Login via OTP'):visible, "
+        "button:has-text('Continue'):visible, button[type='submit']:visible"
     ).first
+    print(f"[UNSTOP-AUTH] Clicking first login button: {(otp_btn.inner_text() or '').strip()!r}", flush=True)
     otp_btn.click(timeout=15000)
     page.wait_for_timeout(3500)
 
     secondary_otp = page.locator(
-        "button:has-text('OTP'), a:has-text('OTP'), span:has-text('Login via OTP'), span:has-text('Use OTP')"
+        "button:has-text('OTP'):visible, a:has-text('OTP'):visible, "
+        "span:has-text('Login via OTP'):visible, span:has-text('Use OTP'):visible"
     )
     if secondary_otp.count() > 0:
         try:
-            if secondary_otp.first.is_visible():
+            txt = (secondary_otp.first.inner_text() or "").strip()
+            if "resend" not in txt.lower():
+                print(f"[UNSTOP-AUTH] Clicking secondary OTP trigger: {txt!r}", flush=True)
                 otp_sent_at = time.time()
                 secondary_otp.first.click(timeout=8000)
                 page.wait_for_timeout(3000)
@@ -369,28 +410,40 @@ def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: boo
             pass
 
     otp_code = fetch_unstop_otp_imap(email_addr, since_ts=otp_sent_at)
-    otp_inputs = page.locator(
-        "input[type='tel'], input[inputmode='numeric'], input[name*='otp' i], input[placeholder*='otp' i], input[maxlength='1']"
-    )
-    count = otp_inputs.count()
-    if count >= len(otp_code):
-        for idx, digit in enumerate(otp_code):
-            otp_inputs.nth(idx).fill(digit)
-    elif count >= 1:
-        otp_inputs.first.fill(otp_code)
-    else:
+    if not _fill_otp_inputs(page, otp_code):
+        diag_inputs = page.evaluate(
+            """() => Array.from(document.querySelectorAll('input')).map(el => ({
+                type: el.type, name: el.name, ph: el.placeholder, vis: el.offsetParent !== null
+            }))"""
+        )
+        print(f"[UNSTOP-AUTH] Visible/all inputs on OTP step: {diag_inputs}", flush=True)
         browser.close()
         raise RuntimeError("Could not locate Unstop OTP input field(s).")
 
+    page.wait_for_timeout(1200)
     verify_btn = page.locator(
-        "button:has-text('Verify'), button:has-text('Login'), button:has-text('Submit'), button[type='submit']"
+        "form button:has-text('Verify'):visible, form button:has-text('Login'):visible, "
+        "form button:has-text('Continue'):visible, form button[type='submit']:visible, "
+        "button:has-text('Verify OTP'):visible, button:has-text('Verify'):visible"
     ).first
     if verify_btn.count():
         try:
+            print(f"[UNSTOP-AUTH] Clicking verify button: {(verify_btn.inner_text() or '').strip()!r}", flush=True)
             verify_btn.click(timeout=10000)
-        except Exception:
-            pass
-    page.wait_for_timeout(6000)
+        except Exception as exc:
+            print(f"[UNSTOP-AUTH] Verify button click warning: {exc}", flush=True)
+    else:
+        page.keyboard.press("Enter")
+
+    for _ in range(5):
+        page.wait_for_timeout(2000)
+        if "/auth/" not in (page.url or "").lower() and "login" not in (page.url or "").lower():
+            break
+
+    print(f"[UNSTOP-AUTH] Post-OTP URL: {page.url}", flush=True)
+    if "/auth/" in (page.url or "").lower() or "login" in (page.url or "").lower():
+        snippet = (page.inner_text("body") or "").strip().replace("\n", " ")[:500]
+        print(f"[UNSTOP-AUTH] Still on login page. Body snippet: {snippet!r}", flush=True)
 
     page.goto(UNSTOP_CODING_URL, wait_until="domcontentloaded", timeout=60000)
     try:

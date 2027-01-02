@@ -244,7 +244,7 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
                             const rect = el.getBoundingClientRect();
                             if (rect.height > 360) break;
                             const btns = Array.from(el.querySelectorAll('button, a, [role="button"]')).filter(
-                                b => /^solve(\\s+now|\\s+problem)?$/i.test((b.innerText || '').trim())
+                                b => /^(solve(\\s+now|\\s+problem)?|continue|resume|try\\s+again|solved)$/i.test((b.innerText || '').trim())
                             );
                             if (btns.length === 1) {
                                 const bannerText = (el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 160);
@@ -277,7 +277,7 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
     # 1. Fallback: only POTD-specific DOM selectors (never generic table 'Solve' buttons)
     if active_page.url.rstrip("/") == start_url and not has_code_editor(active_page):
         potd_locators = [
-            "[class*='potd' i] button:has-text('Solve'), [class*='potd' i] a:has-text('Solve')",
+            "[class*='potd' i] button:has-text('Solve'), [class*='potd' i] button:has-text('Continue'), [class*='potd' i] a:has-text('Solve'), [class*='potd' i] a:has-text('Continue')",
             "a:has-text('Problem of the Day')",
             "a:has-text('POTD')",
         ]

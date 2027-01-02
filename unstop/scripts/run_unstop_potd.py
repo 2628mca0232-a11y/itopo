@@ -593,7 +593,8 @@ def click_confirm_if_present(page) -> None:
             continue
 
 
-def wait_for_judge_verdict(page, before_text: str, timeout_s: int = 24) -> tuple[bool, str]:
+def wait_for_judge_verdict(page, before_text: str, timeout_s: int = 36) -> tuple[bool, str]:
+    pending_markers = ("compiling", "processing", "evaluating", "running test")
     verdict_markers = (
         "accepted",
         "wrong answer",
@@ -603,25 +604,28 @@ def wait_for_judge_verdict(page, before_text: str, timeout_s: int = 24) -> tuple
         "time limit",
         "memory limit",
         "all test cases",
-        "test case",
+        "test cases passed",
         "failed",
-        "passed",
         "congratulations",
         "score - 100/100",
         "error:",
     )
     last_body = ""
+    saw_pending = False
     steps = max(1, timeout_s // 2)
     for step in range(steps):
         page.wait_for_timeout(2000)
         if step == 0:
             click_confirm_if_present(page)
         last_body = page.inner_text("body") or ""
-        if submission_accepted(last_body):
+       new_diff = extract_verdict_snippet(before_text, last_body).lower()
+        if any(p in new_diff for p in pending_markers):
+            saw_pending = True
+            continue
+        if submission_accepted(new_diff) or submission_accepted(last_body):
             return True, last_body
-        if step >= 2 and last_body != before_text:
-            diff_tail = last_body[-2000:].lower()
-            if any(m in diff_tail for m in verdict_markers):
+        if step >= 3 and (saw_pending or any(m in new_diff for m in verdict_markers)):
+            if any(m in new_diff for m in verdict_markers):
                 return False, last_body
     return submission_accepted(last_body), last_body
 
@@ -701,7 +705,7 @@ def main() -> None:
                 submit_btn = active_page.locator("button:has-text('Submit Code'), button:has-text('Submit')").first
                 submit_btn.click(timeout=15000)
 
-                accepted, body_after = wait_for_judge_verdict(active_page, before_submit, timeout_s=24)
+                accepted, body_after = wait_for_judge_verdict(active_page, before_submit, timeout_s=36)
                 if accepted:
                     solved = True
                     print(f"[UNSTOP] Accepted on attempt {attempt}!", flush=True)

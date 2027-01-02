@@ -1,24 +1,16 @@
 class Solution:
     def countSubarrays(self, arr, l, r):
         n = len(arr)
-        left = -1
-        right = 0
         count = 0
-        max_in_subarray = float('-inf')
+        start = 0
+        valid_subarray_count = 0
         
-        while right < n:
-            if arr[right] >= l and arr[right] <= r:
-                max_in_subarray = max(max_in_subarray, arr[right])
-                count += (right - left)
+        for end in range(n):
+            if arr[end] >= l and arr[end] <= r:
+                valid_subarray_count += 1
             else:
-                while left < right and max_in_subarray > r:
-                    left += 1
-                    if left < right:
-                        max_in_subarray = max(arr[left:right+1])
-                if left < right:
-                    max_in_subarray = max(max_in_subarray, arr[right])
-                    count += (right - left)
+                valid_subarray_count = 0
             
-            right += 1
+            count += valid_subarray_count
         
         return count

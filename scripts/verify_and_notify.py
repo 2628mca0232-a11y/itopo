@@ -16,7 +16,7 @@ CHALLENGE_START = date(2026, 12, 24)
 CHALLENGE_END = date(2027, 1, 16)
 CHALLENGE_TOTAL_DAYS = 21
 TARGET_HANDLE = "amandapki0"
-FORBIDDEN_HANDLE = "rajshekharil5g"
+FORBIDDEN_HANDLE = os.getenv("FORBIDDEN_HANDLE", "")
 POTD_URL = "https://www.geeksforgeeks.org/problem-of-the-day"
 
 

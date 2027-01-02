@@ -31,7 +31,7 @@ def load_tracker() -> dict:
     if TRACKER_PATH.exists():
         return json.loads(TRACKER_PATH.read_text(encoding="utf-8"))
     return {
-        "target_email": os.getenv("TUF_EMAIL", "aman.data499@gmail.com"),
+        "target_email": os.getenv("TUF_EMAIL", ""),
         "streak_days": 0,
         "total_solved": 0,
         "last_solved_date": "",
@@ -186,7 +186,7 @@ def check_local_syntax(solution_path: Path) -> Tuple[bool, str]:
 
 def main() -> None:
     today = today_ist_str()
-    email_addr = (os.getenv("TUF_EMAIL") or "aman.data499@gmail.com").strip()
+    email_addr = (os.getenv("TUF_EMAIL") or "").strip()
     tracker = load_tracker()
     SOLUTIONS_DIR.mkdir(exist_ok=True)
     SCREENSHOTS_DIR.mkdir(exist_ok=True)

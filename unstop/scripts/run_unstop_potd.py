@@ -26,6 +26,22 @@ OLLAMA_LOCAL_HOST = "http:" + "//" + "127.0.0.1:11434"
 UNSTOP_ORIGIN = "https:" + "//" + "unstop" + ".com/"
 UNSTOP_API_MARKER = "unstop" + ".com/api/"
 
+GENERIC_HEADINGS = {
+    "problem statement",
+    "input format",
+    "output format",
+    "constraints",
+    "sample testcases",
+    "sample test cases",
+    "sample input",
+    "sample output",
+    "explanation",
+    "test cases",
+    "problem",
+    "solution",
+    "submissions",
+}
+
 
 def today_ist_str() -> str:
     return datetime.now(IST).strftime("%Y-%m-%d")
@@ -53,7 +69,7 @@ def save_tracker(data: dict) -> None:
 
 
 def sanitize_code(raw: str) -> str:
-    m = re.search(r"```(?:[a-zA-Z0-9+#]*)\s*\n(.*?)```", raw, flags=re.DOTALL)
+    m = re.search(r"```(?:[a-zA-Z0-9+#_-]*)\s*\n(.*?)```", raw, flags=re.DOTALL)
     code = m.group(1) if m else raw
     return code.strip() + "\n"
 
@@ -88,8 +104,9 @@ def ask_ollama(prompt: str, temperature: float = 0.15) -> str:
                     "role": "system",
                     "content": (
                         "You are a competitive programming expert. Return ONLY clean, runnable "
-                        "code inside a single fenced code block that matches the exact starter "
-                        "function/stdin signature and passes all edge cases within time limits."
+                        "code inside a single fenced code block in the exact requested programming "
+                        "language that matches the exact starter function/stdin signature and "
+                        "passes all edge cases within time limits."
                     ),
                 },
                 {"role": "user", "content": prompt},
@@ -154,6 +171,28 @@ def _extract_potd_url_from_json(obj) -> str:
             if found:
                 return found
     return ""
+
+
+def extract_problem_title(page) -> str:
+    try:
+        doc_title = (page.title() or "").strip()
+        if doc_title:
+            head = re.split(r"\s*[|\-–]\s*", doc_title)[0].strip()
+            if head and head.lower() not in GENERIC_HEADINGS and "unstop" not in head.lower():
+                return head
+    except Exception:
+        pass
+    try:
+        for h_sel in ("header h1", "header h2", "h1", "h2", "[class*='title' i]"):
+            loc = page.locator(h_sel)
+            for idx in range(min(loc.count(), 6)):
+                txt = (loc.nth(idx).inner_text() or "").strip()
+                first_line = txt.splitlines()[0].strip() if txt else ""
+                if len(first_line) >= 3 and first_line.lower() not in GENERIC_HEADINGS:
+                    return first_line
+    except Exception:
+        pass
+    return "Unstop POTD"
 
 
 def open_todays_potd(page, context) -> tuple[str, str, object]:
@@ -307,48 +346,137 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
             f"Could not open an Unstop problem page with a code editor (stayed at {active_page.url})."
         )
 
-    title = ""
-    for h_sel in ("h1", "h2", "[class*='title' i]"):
-        loc = active_page.locator(h_sel)
-        if loc.count() > 0:
-            txt = (loc.first.inner_text() or "").strip()
-            if len(txt) >= 3:
-                title = txt.splitlines()[0].strip()
-                break
-    return title or "Unstop POTD", active_page.url, active_page
+    title = extract_problem_title(active_page)
+    return title, active_page.url, active_page
 
 
-def select_python_language(page) -> None:
-    for sel in (
-        "button:has-text('GCC')",
-        "div:has-text('C (GCC')",
-        "[class*='lang' i]",
-        "button:has-text('Python')",
-        "div[role='button']:has-text('C++')",
-        "div[role='button']:has-text('Java')",
-        "select",
-    ):
-        loc = page.locator(sel)
-        if loc.count() > 0:
-            try:
-                tag = loc.first.evaluate("el => el.tagName")
-                if tag == "SELECT":
-                    for opt in ("Python 3", "Python3", "Python"):
-                        try:
-                            loc.first.select_option(label=opt)
-                            return
-                        except Exception:
-                            pass
-                else:
-                    loc.first.click(timeout=4000)
-                    page.wait_for_timeout(800)
-                    py_opt = page.locator("text=/Python/i").first
-                    if py_opt.count() > 0:
-                        py_opt.click(timeout=4000)
-                        page.wait_for_timeout(800)
-                        return
-            except Exception:
-                continue
+def read_language_dropdown_label(page) -> str:
+    try:
+        return (
+            page.evaluate(
+                """() => {
+                    const langRe = /^(C\\s*\\(|C\\+\\+|Python|Java\\b|JavaScript|TypeScript|Go\\b|Rust|Kotlin|Swift|C#|Ruby|PHP)/i;
+                    let best = '';
+                    let bestArea = Infinity;
+                    for (const el of document.querySelectorAll('button, div, span, select, mat-select')) {
+                        const rect = el.getBoundingClientRect();
+                        if (rect.width < 30 || rect.height < 16 || rect.top < 0 || rect.top > 180) continue;
+                        const txt = (el.innerText || el.value || '').trim().replace(/\\s+/g, ' ');
+                        if (!txt || txt.length > 45 || !langRe.test(txt)) continue;
+                        const area = rect.width * rect.height;
+                        if (area < bestArea) {
+                            bestArea = area;
+                            best = txt;
+                        }
+                    }
+                    return best;
+                }"""
+            )
+            or ""
+        ).strip()
+    except Exception:
+        return ""
+
+
+def select_python_language(page) -> str:
+    before = read_language_dropdown_label(page)
+    print(f"[UNSTOP] Initial language dropdown: {before!r}", flush=True)
+    if re.search(r"python", before, re.I):
+        return before
+
+    # 1. Try native <select> first
+    try:
+        sel_loc = page.locator("select")
+        if sel_loc.count() > 0:
+            for opt in ("Python 3", "Python3", "Python (3.8.1)", "Python"):
+                try:
+                    sel_loc.first.select_option(label=opt)
+                    page.wait_for_timeout(2000)
+                    after = read_language_dropdown_label(page)
+                    if re.search(r"python", after, re.I):
+                        print(f"[UNSTOP] Switched language via <select> -> {after!r}", flush=True)
+                        return after
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    # 2. Click the exact smallest visible language trigger in the top bar (top <= 180px)
+    try:
+        clicked_trigger = page.evaluate(
+            """() => {
+                const langRe = /^(C\\s*\\(|C\\+\\+|Python|Java\\b|JavaScript|TypeScript|Go\\b|Rust|Kotlin|Swift|C#|Ruby|PHP)/i;
+                let bestEl = null;
+                let bestArea = Infinity;
+                for (const el of document.querySelectorAll('button, div, span, mat-select')) {
+                    const rect = el.getBoundingClientRect();
+                    if (rect.width < 30 || rect.height < 16 || rect.top < 0 || rect.top > 180) continue;
+                    const txt = (el.innerText || '').trim().replace(/\\s+/g, ' ');
+                    if (!txt || txt.length > 45 || !langRe.test(txt)) continue;
+                    const area = rect.width * rect.height;
+                    if (area < bestArea) {
+                        bestArea = area;
+                        bestEl = el;
+                    }
+                }
+                if (bestEl) {
+                    const target = bestEl.closest('button, mat-select, [role="button"], [role="combobox"]') || bestEl;
+                    target.click();
+                    return (target.innerText || '').trim();
+                }
+                return '';
+            }"""
+        )
+        if clicked_trigger:
+            page.wait_for_timeout(1000)
+            picked = page.evaluate(
+                """() => {
+                    const cands = [];
+                    for (const el of document.querySelectorAll(
+                        'mat-option, [role="option"], [role="menuitem"], li, button, div, span'
+                    )) {
+                        const rect = el.getBoundingClientRect();
+                        if (rect.width < 30 || rect.height < 14 || rect.top < 40) continue;
+                        const txt = (el.innerText || '').trim().replace(/\\s+/g, ' ');
+                        if (!txt || txt.length > 45) continue;
+                        if (/^python/i.test(txt)) {
+                            cands.push({ el, txt, area: rect.width * rect.height, isPy3: /python\\s*3/i.test(txt) });
+                        }
+                    }
+                    cands.sort((a, b) => (b.isPy3 - a.isPy3) || (a.area - b.area));
+                    if (cands.length) {
+                        cands[0].el.click();
+                        return cands[0].txt;
+                    }
+                    return '';
+                }"""
+            )
+            if picked:
+                page.wait_for_timeout(2500)
+                after = read_language_dropdown_label(page)
+                print(f"[UNSTOP] Clicked language option {picked!r} -> dropdown now {after!r}", flush=True)
+                return after or picked
+    except Exception as exc:
+        print(f"[UNSTOP] Language switch warning: {exc}", flush=True)
+
+    return read_language_dropdown_label(page) or before
+
+
+def detect_active_language(dropdown_label: str, starter_code: str) -> tuple[str, str, str]:
+    """Return (display_lang, code_fence, file_ext) matching the actual editor language."""
+    lbl = (dropdown_label or "").lower()
+    code = starter_code or ""
+    if "python" in lbl or re.search(r"^\s*def\s+\w+\s*\(", code, re.M):
+        return "Python 3", "python", ".py"
+    if "c++" in lbl or "cpp" in lbl or "#include <iostream>" in code or "bits/stdc++.h" in code:
+        return "C++", "cpp", ".cpp"
+    if "java" in lbl and "javascript" not in lbl or "public class " in code:
+        return "Java", "java", ".java"
+    if re.search(r"\bc\s*\(", lbl) or lbl.strip() == "c" or "#include <stdio.h>" in code:
+        return "C (GCC)", "c", ".c"
+    if "javascript" in lbl or "node" in lbl:
+        return "JavaScript", "javascript", ".js"
+    return "Python 3", "python", ".py"
 
 
 def read_editor_code(page) -> str:
@@ -357,7 +485,13 @@ def read_editor_code(page) -> str:
             """() => {
                 if (window.monaco && window.monaco.editor) {
                     const models = window.monaco.editor.getModels();
-                    if (models && models.length) return models[0].getValue();
+                    if (models && models.length) {
+                        for (let i = models.length - 1; i >= 0; i--) {
+                            const v = models[i].getValue();
+                            if (v && v.trim()) return v;
+                        }
+                        return models[0].getValue();
+                    }
                 }
                 const cm = document.querySelector('.CodeMirror');
                 if (cm && cm.CodeMirror) return cm.CodeMirror.getValue();
@@ -381,7 +515,9 @@ def write_editor_code(page, code: str) -> bool:
                 if (window.monaco && window.monaco.editor) {
                     const models = window.monaco.editor.getModels();
                     if (models && models.length) {
-                        models[0].setValue(code);
+                        for (const m of models) {
+                            m.setValue(code);
+                        }
                         return true;
                     }
                 }
@@ -421,16 +557,81 @@ def write_editor_code(page, code: str) -> bool:
 
 def submission_accepted(page_text: str) -> bool:
     low = page_text.lower()
-    return any(
+    if any(
         marker in low
         for marker in (
             "accepted",
             "all test cases passed",
             "100% test cases passed",
             "submission successful",
+            "successfully submitted",
             "congratulations",
+            "correct answer",
+            "score - 100/100",
         )
+    ):
+        return True
+    if re.search(r"(?<!\d)100\s*/\s*100\b", low):
+        return True
+    return False
+
+
+def click_confirm_if_present(page) -> None:
+    for sel in (
+        "button:has-text('Confirm')",
+        "button:has-text('Yes, Submit')",
+        "button:has-text('Yes')",
+        "button:has-text('Proceed')",
+    ):
+        try:
+            loc = page.locator(sel)
+            if loc.count() > 0 and loc.first.is_visible(timeout=500):
+                loc.first.click(timeout=3000)
+                print(f"[UNSTOP] Clicked submit confirmation button via `{sel}`", flush=True)
+                return
+        except Exception:
+            continue
+
+
+def wait_for_judge_verdict(page, before_text: str, timeout_s: int = 24) -> tuple[bool, str]:
+    verdict_markers = (
+        "accepted",
+        "wrong answer",
+        "compilation error",
+        "compile error",
+        "runtime error",
+        "time limit",
+        "memory limit",
+        "all test cases",
+        "test case",
+        "failed",
+        "passed",
+        "congratulations",
+        "score - 100/100",
+        "error:",
     )
+    last_body = ""
+    steps = max(1, timeout_s // 2)
+    for step in range(steps):
+        page.wait_for_timeout(2000)
+        if step == 0:
+            click_confirm_if_present(page)
+        last_body = page.inner_text("body") or ""
+        if submission_accepted(last_body):
+            return True, last_body
+        if step >= 2 and last_body != before_text:
+            diff_tail = last_body[-2000:].lower()
+            if any(m in diff_tail for m in verdict_markers):
+                return False, last_body
+    return submission_accepted(last_body), last_body
+
+
+def extract_verdict_snippet(before_text: str, after_text: str) -> str:
+    before_lines = {ln.strip() for ln in before_text.splitlines() if ln.strip()}
+    new_lines = [ln.strip() for ln in after_text.splitlines() if ln.strip() and ln.strip() not in before_lines]
+    if new_lines:
+        return " | ".join(new_lines)[:1500]
+    return after_text[-1500:]
 
 
 def main() -> None:
@@ -455,25 +656,34 @@ def main() -> None:
         try:
             title, problem_url, active_page = open_todays_potd(page, context)
             print(f"[UNSTOP] Today's POTD: {title} -> {problem_url}", flush=True)
-            select_python_language(active_page)
+            lang_label = select_python_language(active_page)
 
             statement = (active_page.inner_text("body") or "")[:9000]
             starter = read_editor_code(active_page)
+            active_lang, code_fence, file_ext = detect_active_language(lang_label, starter)
+            print(
+                f"[UNSTOP] Active language: {active_lang} (dropdown={lang_label!r}) | "
+                f"starter_len={len(starter)} | starter_head={starter[:180]!r}",
+                flush=True,
+            )
+
             feedback = ""
             solved = False
             final_code = ""
 
             for attempt in range(1, 4):
                 prompt = (
-                    f"Solve this Unstop Problem of the Day in Python 3.\n\n"
+                    f"Solve this Unstop Problem of the Day in {active_lang}.\n"
+                    f"IMPORTANT: Write valid {active_lang} code that matches the exact starter "
+                    f"code structure, function signature, and input/output format shown below.\n\n"
                     f"Problem Title: {title}\n\n"
                     f"Problem Statement & Examples:\n{statement}\n\n"
-                    f"Starter Code in Editor:\n```python\n{starter}\n```\n"
+                    f"Starter Code in Editor ({active_lang}):\n```{code_fence}\n{starter}\n```\n"
                 )
                 if feedback:
                     prompt += (
-                        f"\nPrevious attempt failed with feedback:\n{feedback}\n"
-                        f"Fix the bug and return the full corrected Python 3 code."
+                        f"\nPrevious attempt failed with judge feedback:\n{feedback}\n"
+                        f"Fix the bug and return the full corrected {active_lang} code."
                     )
 
                 raw = ask_ollama(prompt, temperature=0.1 if attempt == 1 else 0.25)
@@ -481,25 +691,36 @@ def main() -> None:
                 if not write_editor_code(active_page, final_code):
                     raise RuntimeError("Could not inject code into Unstop code editor.")
                 active_page.wait_for_timeout(1200)
+                verified_code = read_editor_code(active_page)
+                print(
+                    f"[UNSTOP] Attempt {attempt}: injected_len={len(final_code)} "
+                    f"verified_editor_len={len(verified_code)}",
+                    flush=True,
+                )
 
-                submit_btn = active_page.locator("button:has-text('Submit'), button:has-text('Submit Code')").first
+                before_submit = active_page.inner_text("body") or ""
+                submit_btn = active_page.locator("button:has-text('Submit Code'), button:has-text('Submit')").first
                 submit_btn.click(timeout=15000)
-                active_page.wait_for_timeout(10000)
 
-                body_after = active_page.inner_text("body") or ""
-                if submission_accepted(body_after):
+                accepted, body_after = wait_for_judge_verdict(active_page, before_submit, timeout_s=24)
+                if accepted:
                     solved = True
                     print(f"[UNSTOP] Accepted on attempt {attempt}!", flush=True)
                     break
-                feedback = body_after[-2000:]
-                print(f"[UNSTOP] Attempt {attempt} not accepted yet; retrying...", flush=True)
+
+                verdict_snippet = extract_verdict_snippet(before_submit, body_after)
+                feedback = verdict_snippet
+                print(
+                    f"[UNSTOP] Attempt {attempt} not accepted yet. Verdict/diff: {verdict_snippet[:600]!r}",
+                    flush=True,
+                )
 
             if not solved:
                 active_page.screenshot(path=str(ROOT / "debug_unstop_failure.png"), full_page=False)
                 raise RuntimeError(f"Unstop POTD '{title}' was not accepted after 3 attempts.")
 
             slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")[:50] or "potd"
-            sol_file = SOLUTIONS_DIR / f"{today}_{slug}.py"
+            sol_file = SOLUTIONS_DIR / f"{today}_{slug}{file_ext}"
             sol_file.write_text(final_code, encoding="utf-8")
             active_page.screenshot(path=str(SCREENSHOTS_DIR / f"{today}_accepted.png"), full_page=False)
 

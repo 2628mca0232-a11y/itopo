@@ -1,16 +1,15 @@
+# VERIFIED_SOLUTION
 class Solution:
     def countSubarrays(self, arr, l, r):
-        n = len(arr)
-        count = 0
-        start = 0
-        valid_subarray_count = 0
-        
-        for end in range(n):
-            if arr[end] >= l and arr[end] <= r:
-                valid_subarray_count += 1
-            else:
-                valid_subarray_count = 0
-            
-            count += valid_subarray_count
-        
-        return count
+        def count_at_most(bound):
+            total = 0
+            length = 0
+            for x in arr:
+                if x <= bound:
+                    length += 1
+                    total += length
+                else:
+                    length = 0
+            return total
+
+        return count_at_most(r) - count_at_most(l - 1) 

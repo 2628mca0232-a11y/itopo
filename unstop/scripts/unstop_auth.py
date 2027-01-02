@@ -593,20 +593,20 @@ def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: boo
         browser.close()
         raise RuntimeError("Could not locate Unstop OTP input field(s).")
 
-    page.wait_for_timeout(1200)
-    verify_btn = page.locator(
-        "form button:has-text('Verify'):visible, form button:has-text('Login'):visible, "
-        "form button:has-text('Continue'):visible, form button[type='submit']:visible, "
-        "button:has-text('Verify OTP'):visible, button:has-text('Verify'):visible"
-    ).first
-    if verify_btn.count():
-        try:
-            print(f"[UNSTOP-AUTH] Clicking verify button: {(verify_btn.inner_text() or '').strip()!r}", flush=True)
-            verify_btn.click(timeout=10000)
-        except Exception as exc:
-            print(f"[UNSTOP-AUTH] Verify button click warning: {exc}", flush=True)
-    else:
-        page.keyboard.press("Enter")
+    page.wait_for_timeout(2500)
+    if "/auth/" in (page.url or "").lower() or "login" in (page.url or "").lower():
+        verify_btn = page.locator(
+            "button:has-text('Verify OTP'):visible, button:has-text('Verify'):visible, "
+            "form button:has-text('Verify'):visible, form button:has-text('Continue'):visible"
+        ).first
+        if verify_btn.count():
+            try:
+                vtxt = (verify_btn.inner_text() or "").strip()
+                if vtxt and "send otp" not in vtxt.lower() and "resend" not in vtxt.lower():
+                    print(f"[UNSTOP-AUTH] Clicking verify button: {vtxt!r}", flush=True)
+                    verify_btn.click(timeout=5000)
+            except Exception as exc:
+               print(f"[UNSTOP-AUTH] Verify button click warning: {exc}", flush=True)
 
     for _ in range(5):
         page.wait_for_timeout(2000)

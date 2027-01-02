@@ -114,6 +114,10 @@ jobs:
         env:
           UNSTOP_EMAIL: ${{ secrets.UNSTOP_EMAIL || secrets.TRAILHEAD_EMAIL }}
           UNSTOP_COOKIES: ${{ secrets.UNSTOP_COOKIES }}
+          UNSTOP_FIRST_NAME: ${{ secrets.UNSTOP_FIRST_NAME }}
+          UNSTOP_LAST_NAME: ${{ secrets.UNSTOP_LAST_NAME }}
+          UNSTOP_MOBILE: ${{ secrets.UNSTOP_MOBILE }}
+          UNSTOP_GENDER: ${{ secrets.UNSTOP_GENDER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
           OLLAMA_HOST: ${{ secrets.OLLAMA_HOST }}

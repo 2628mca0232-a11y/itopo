@@ -3,7 +3,7 @@
   "end_date": "2027-03-31",
   "last_run_date": "2027-01-02",
   "last_run_mode": "auto_quiz",
-  "last_status": "COMPLETED",
+  "last_status": "BLOCKED",
   "units_completed_today": 0,
   "total_units_completed": 223,
   "quests": {
@@ -92,7 +92,7 @@
       "completed_units": 2
     }
   },
-  "last_error": "",
+  "last_error": "Visible reCAPTCHA challenge detected (https://www.google.com/recaptcha/api2/bframe?hl=en&v=hzvulbb)",
   "processed_unit_urls": [
     "https://trailhead.salesforce.com/content/learn/modules/trailhead-in-your-language/learn-about-language-support-on-trailhead",
     "https://trailhead.salesforce.com/content/learn/modules/trailhead-in-your-language/use-translation-resources-in-your-learning-journey",

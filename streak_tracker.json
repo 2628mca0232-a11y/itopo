@@ -2,12 +2,12 @@
   "target_handle": "@amandapki0",
   "streak_start": "2026-12-24",
   "end_date": "2027-01-16",
-  "challenge_day": 9,
-  "geekbits": 28,
-  "streak_days": 9,
-  "days_to_bonus_8": 7,
+  "challenge_day": 10,
+  "geekbits": 29,
+  "streak_days": 10,
+  "days_to_bonus_8": 6,
   "dec_2026_solved": 13,
   "coding_score": 56,
-  "last_solved_date": "2027-01-01",
-  "last_problem": "Split into Sorted Subsequences"
+  "last_solved_date": "2027-01-02",
+  "last_problem": "Subarrays with Max in Range"
 }

@@ -49,7 +49,7 @@ jobs:
       - name: Independent TUF Verify & Email via Resend
         working-directory: takeuforward
         env:
-          TUF_EMAIL: ${{ secrets.TUF_EMAIL }}
+          TUF_EMAIL: ${{ secrets.TUF_EMAIL  || secrets.UNSTOP_EMAIL}}
           TUF_COOKIES: ${{ secrets.TUF_COOKIES }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}

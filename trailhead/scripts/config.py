@@ -20,7 +20,7 @@ URGENT_BOOST_CAP = 120
 URGENT_WINDOW_HOURS = 48
 
 TARGET_EMAIL = os.getenv("TRAILHEAD_EMAIL", "").strip()
-FORBIDDEN_ACCOUNTS = frozenset(x.strip().lower() for x in os.getenv("FORBIDDEN_ACCOUNTS", "rajshekharil5g").split(",") if x.strip())
+FORBIDDEN_ACCOUNTS = frozenset(x.strip().lower() for x in os.getenv("FORBIDDEN_ACCOUNTS", "").split(",") if x.strip())
 
 DEFAULT_LLM_MODEL = "qwen2.5:3b"
 DEFAULT_OLLAMA_HOST = "http:" + "//127.0.0.1:11434"

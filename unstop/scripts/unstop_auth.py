@@ -614,7 +614,7 @@ def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: boo
             break
 
     print(f"[UNSTOP-AUTH] Post-OTP URL: {page.url}", flush=True)
-        _complete_signup_if_needed(page)
+    _complete_signup_if_needed(page)
 
     if "/auth/" in (page.url or "").lower() or "login" in (page.url or "").lower():
         snippet = (page.inner_text("body") or "").strip().replace("\n", " ")[:500]

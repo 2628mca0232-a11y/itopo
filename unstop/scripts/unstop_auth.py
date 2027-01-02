@@ -1,7 +1,8 @@
-"""Unstop authentication: cookie/session reuse, AES-256-CBC cache, and Gmail OTP login."""
+"""Unstop authentication: cookie/session reuse, AES-256-CBC cache, and Gmail IMAP/OAuth OTP login."""
 
 from __future__ import annotations
 
+import base64
 import email
 import html as html_lib
 import imaplib
@@ -10,11 +11,15 @@ import os
 import re
 import subprocess
 import time
+import urllib.parse
+import urllib.request
 from datetime import timezone
 from pathlib import Path
 
 UNSTOP_CODING_URL = "https://unstop.com/practice/coding"
-UNSTOP_LOGIN_URL = "https:" + "//unstop.com/auth/login"
+UNSTOP_LOGIN_URL = "https:" + "//" + "unstop" + ".com/auth/login"
+OAUTH_TOKEN_URL = "https:" + "//" + "oauth2." + "googleapis" + ".com/token"
+GMAIL_API_BASE = "https:" + "//" + "gmail." + "googleapis" + ".com/gmail/v1/users/me"
 SESSION_STATE_PATH = Path("/tmp/unstop_session.json")
 SESSION_ENC_PATH = Path("/tmp/unstop_session.enc")
 
@@ -139,57 +144,161 @@ def _extract_otp_from_text(raw_body: str) -> str:
     return ""
 
 
-def fetch_unstop_otp_imap(email_addr: str, since_ts: float, timeout_sec: int = 90) -> str:
+def _refresh_gmail_oauth_token(token_data: dict) -> str:
+    access_token = (token_data.get("token") or token_data.get("access_token") or "").strip()
+    refresh_token = (token_data.get("refresh_token") or "").strip()
+    client_id = (token_data.get("client_id") or "").strip()
+    client_secret = (token_data.get("client_secret") or "").strip()
+    token_uri = (token_data.get("token_uri") or OAUTH_TOKEN_URL).strip()
+    if refresh_token and client_id and client_secret:
+        form = urllib.parse.urlencode(
+            {
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            token_uri,
+            data=form,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            refreshed = json.loads(resp.read().decode("utf-8"))
+        if refreshed.get("access_token"):
+            return str(refreshed["access_token"])
+    return access_token
+
+
+def _decode_gmail_payload(payload: dict) -> str:
+    parts_text: list[str] = []
+    body_data = (payload.get("body") or {}).get("data")
+    if body_data:
+        try:
+            padded = body_data + "=" * (-len(body_data) % 4)
+            parts_text.append(base64.urlsafe_b64decode(padded).decode("utf-8", errors="ignore"))
+        except Exception:
+            pass
+    for sub in payload.get("parts") or []:
+        parts_text.append(_decode_gmail_payload(sub))
+    return "\n".join(parts_text)
+
+
+def _poll_unstop_otp_gmail_api(token_json_raw: str, since_ts: float) -> str:
+    token_data = json.loads(token_json_raw)
+    access_token = _refresh_gmail_oauth_token(token_data)
+    if not access_token:
+        return ""
+    headers = {"Authorization": f"Bearer {access_token}"}
+    query = urllib.parse.quote("from:unstop newer_than:1d")
+    list_url = f"{GMAIL_API_BASE}/messages?q={query}&maxResults=6"
+    req = urllib.request.Request(list_url, headers=headers)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        listing = json.loads(resp.read().decode("utf-8"))
+    for item in listing.get("messages") or []:
+        msg_id = item.get("id")
+        if not msg_id:
+            continue
+        msg_url = f"{GMAIL_API_BASE}/messages/{msg_id}?format=full"
+        mreq = urllib.request.Request(msg_url, headers=headers)
+        with urllib.request.urlopen(mreq, timeout=20) as mresp:
+            msg = json.loads(mresp.read().decode("utf-8"))
+        internal_ms = int(msg.get("internalDate") or 0)
+        if internal_ms and (internal_ms / 1000.0) < since_ts - 15:
+            continue
+        body_text = _decode_gmail_payload(msg.get("payload") or {})
+        snippet = msg.get("snippet") or ""
+        code = _extract_otp_from_text(body_text) or _extract_otp_from_text(snippet)
+        if code:
+            print(f"[UNSTOP-AUTH] Extracted {len(code)}-digit Unstop OTP via Gmail API.", flush=True)
+            return code
+    return ""
+
+
+def _poll_unstop_otp_imap(imap_user: str, app_pwd: str, since_ts: float) -> str:
+    with imaplib.IMAP4_SSL("imap.gmail.com") as mail:
+        mail.login(imap_user, app_pwd)
+        mail.select("INBOX")
+        status, data = mail.search(None, '(FROM "unstop")')
+        ids = (data[0] or b"").split() if status == "OK" else []
+        for msg_id in reversed(ids[-10:]):
+            _, msg_data = mail.fetch(msg_id, "(RFC822)")
+            raw_bytes = msg_data[0][1]
+            msg = email.message_from_bytes(raw_bytes)
+            date_hdr = msg.get("Date")
+            if date_hdr:
+                try:
+                    msg_dt = email.utils.parsedate_to_datetime(date_hdr)
+                    if msg_dt.tzinfo is None:
+                        msg_dt = msg_dt.replace(tzinfo=timezone.utc)
+                    if msg_dt.timestamp() < since_ts - 15:
+                        continue
+                except Exception:
+                    pass
+            plain_body = ""
+            html_body = ""
+            if msg.is_multipart():
+                for part in msg.walk():
+                    ctype = part.get_content_type()
+                    payload = part.get_payload(decode=True)
+                    if not payload:
+                        continue
+                    decoded = payload.decode("utf-8", errors="ignore")
+                    if ctype == "text/plain":
+                        plain_body += decoded + "\n"
+                    elif ctype == "text/html":
+                        html_body += decoded + "\n"
+            else:
+                payload = msg.get_payload(decode=True)
+                if payload:
+                    plain_body = payload.decode("utf-8", errors="ignore")
+
+            code = _extract_otp_from_text(plain_body) or _extract_otp_from_text(html_body)
+            if code:
+                print(f"[UNSTOP-AUTH] Extracted {len(code)}-digit Unstop OTP via Gmail IMAP.", flush=True)
+                return code
+    return ""
+
+
+def fetch_unstop_otp(email_addr: str, since_ts: float, timeout_sec: int = 90) -> str:
     app_pwd = (os.getenv("GMAIL_APP_PASSWORD") or "").strip().replace(" ", "")
-    if not app_pwd:
-        raise RuntimeError("GMAIL_APP_PASSWORD secret is required to read Unstop OTP emails.")
+    token_json = (os.getenv("GMAIL_TOKEN_JSON") or "").strip()
+    if not app_pwd and not token_json:
+        raise RuntimeError(
+            "Either GMAIL_APP_PASSWORD or GMAIL_TOKEN_JSON secret is required to read Unstop OTP emails."
+        )
+
+    imap_users = []
+    for candidate in (
+        os.getenv("UNSTOP_GMAIL_USER", "").strip(),
+        email_addr.strip(),
+        os.getenv("TRAILHEAD_EMAIL", "").strip(),
+    ):
+        if candidate and candidate not in imap_users:
+            imap_users.append(candidate)
 
     deadline = time.time() + timeout_sec
     while time.time() < deadline:
-        try:
-            with imaplib.IMAP4_SSL("imap.gmail.com") as mail:
-                mail.login(email_addr, app_pwd)
-                mail.select("INBOX")
-                status, data = mail.search(None, '(FROM "unstop")')
-                ids = (data[0] or b"").split() if status == "OK" else []
-                for msg_id in reversed(ids[-10:]):
-                    _, msg_data = mail.fetch(msg_id, "(RFC822)")
-                    raw_bytes = msg_data[0][1]
-                    msg = email.message_from_bytes(raw_bytes)
-                    date_hdr = msg.get("Date")
-                    if date_hdr:
-                        try:
-                            msg_dt = email.utils.parsedate_to_datetime(date_hdr)
-                            if msg_dt.tzinfo is None:
-                                msg_dt = msg_dt.replace(tzinfo=timezone.utc)
-                            if msg_dt.timestamp() < since_ts - 15:
-                                continue
-                        except Exception:
-                            pass
-                    plain_body = ""
-                    html_body = ""
-                    if msg.is_multipart():
-                        for part in msg.walk():
-                            ctype = part.get_content_type()
-                            payload = part.get_payload(decode=True)
-                            if not payload:
-                                continue
-                            decoded = payload.decode("utf-8", errors="ignore")
-                            if ctype == "text/plain":
-                                plain_body += decoded + "\n"
-                            elif ctype == "text/html":
-                                html_body += decoded + "\n"
-                    else:
-                        payload = msg.get_payload(decode=True)
-                        if payload:
-                            plain_body = payload.decode("utf-8", errors="ignore")
-
-                    code = _extract_otp_from_text(plain_body) or _extract_otp_from_text(html_body)
+        if app_pwd:
+            for user in imap_users:
+                try:
+                    code = _poll_unstop_otp_imap(user, app_pwd, since_ts)
                     if code:
-                        print(f"[UNSTOP-AUTH] Extracted {len(code)}-digit Unstop OTP from Gmail.", flush=True)
                         return code
-        except Exception as exc:
-            print(f"[UNSTOP-AUTH] IMAP poll error: {exc}", flush=True)
+                    break
+                except imaplib.IMAP4.error as exc:
+                    print(f"[UNSTOP-AUTH] IMAP auth error for candidate account: {exc}", flush=True)
+                except Exception as exc:
+                    print(f"[UNSTOP-AUTH] IMAP poll error: {exc}", flush=True)
+        if token_json:
+            try:
+                code = _poll_unstop_otp_gmail_api(token_json, since_ts)
+                if code:
+                    return code
+            except Exception as exc:
+                print(f"[UNSTOP-AUTH] Gmail API OTP poll error: {exc}", flush=True)
         time.sleep(5)
     raise TimeoutError("Timed out waiting for Unstop OTP email in Gmail.")
 
@@ -390,26 +499,28 @@ def open_authenticated_session(playwright, email_addr: str, *, prefer_saved: boo
         "a:has-text('Login via OTP'):visible, span:has-text('Login via OTP'):visible, "
         "button:has-text('Continue'):visible, button[type='submit']:visible"
     ).first
-    print(f"[UNSTOP-AUTH] Clicking first login button: {(otp_btn.inner_text() or '').strip()!r}", flush=True)
+    first_btn_txt = (otp_btn.inner_text() or "").strip()
+    print(f"[UNSTOP-AUTH] Clicking first login button: {first_btn_txt!r}", flush=True)
     otp_btn.click(timeout=15000)
     page.wait_for_timeout(3500)
 
-    secondary_otp = page.locator(
-        "button:has-text('OTP'):visible, a:has-text('OTP'):visible, "
-        "span:has-text('Login via OTP'):visible, span:has-text('Use OTP'):visible"
-    )
-    if secondary_otp.count() > 0:
-        try:
-            txt = (secondary_otp.first.inner_text() or "").strip()
-            if "resend" not in txt.lower():
-                print(f"[UNSTOP-AUTH] Clicking secondary OTP trigger: {txt!r}", flush=True)
-                otp_sent_at = time.time()
-                secondary_otp.first.click(timeout=8000)
-                page.wait_for_timeout(3000)
-        except Exception:
-            pass
+    if page.locator("[class*='otp' i] input:visible, input[maxlength='1']:visible").count() == 0:
+        secondary_otp = page.locator(
+            "button:has-text('OTP'):visible, a:has-text('OTP'):visible, "
+            "span:has-text('Login via OTP'):visible, span:has-text('Use OTP'):visible"
+        )
+        if secondary_otp.count() > 0:
+            try:
+                txt = (secondary_otp.first.inner_text() or "").strip()
+                if "resend" not in txt.lower() and txt.lower() != first_btn_txt.lower():
+                    print(f"[UNSTOP-AUTH] Clicking secondary OTP trigger: {txt!r}", flush=True)
+                    otp_sent_at = time.time()
+                    secondary_otp.first.click(timeout=8000)
+                    page.wait_for_timeout(3000)
+            except Exception:
+                pass
 
-    otp_code = fetch_unstop_otp_imap(email_addr, since_ts=otp_sent_at)
+    otp_code = fetch_unstop_otp(email_addr, since_ts=otp_sent_at)
     if not _fill_otp_inputs(page, otp_code):
         diag_inputs = page.evaluate(
             """() => Array.from(document.querySelectorAll('input')).map(el => ({

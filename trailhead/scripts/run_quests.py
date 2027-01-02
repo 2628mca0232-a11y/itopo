@@ -49,9 +49,7 @@ HANDS_ON_MARKERS = (
     "hands-on challenge",
     "verify step to earn",
     "check challenge to earn",
-    "create a trailhead playground",
-    "launch your trailhead playground",
-    "agentforce playground",
+    "this badge requires a new custom",
 )
 
 QUIZ_MARKERS = (
@@ -359,6 +357,7 @@ def iter_item_units(page, item: dict[str, str], depth: int = 0):
                 yield child
             return
         if "/trails/" in url:
+            click_trailmix_mark_complete(page)
             mods = [
                 m for m in extract_incomplete_units(page, units_only=False)
                 if _is_module_url(m["url"]) and m["url"] != url
@@ -652,7 +651,7 @@ def main() -> None:
     with sync_playwright() as p:
         browser = None
         try:
-            browser, context, page = open_authenticated_session(p, email, prefer_saved_session=False)
+            browser, context, page = open_authenticated_session(p, email, prefer_saved_session=True)
             quests_to_run = active_quests(now_utc)
             new_live_quests = discover_live_quests(page, list(QUESTS), now_utc)
             quests_to_run.extend(new_live_quests)
@@ -670,7 +669,7 @@ def main() -> None:
                 if (time.time() - run_started_at) >= max_run_seconds:
                     print("[PACE] Reached graceful time budget; saving progress for verify and email.", flush=True)
                     break
-                must_finish = (quest.priority_tier == "URGENT") or (int(quests_map.get(quest.slug, {}).get("completed_units", 0)) > 0)
+                must_finish = (mode == "auto_quiz") or (quest.priority_tier == "URGENT") or (int(quests_map.get(quest.slug, {}).get("completed_units", 0)) > 0)
                 if not must_finish and int(tracker.get("units_completed_today", 0)) >= daily_cap:
                     print(f"[PACE] Daily cap reached ({daily_cap} units); stopping batch.", flush=True)
                     break
@@ -679,12 +678,18 @@ def main() -> None:
                 if prev_q.get("status") == "complete" and int(prev_q.get("percent_complete", 0)) >= 100:
                     print(f"[QUEST] Skipping already 100% complete quest: {quest.name}", flush=True)
                     continue
-                print(f"[QUEST] Visiting {quest.name} ({quest.priority_tier}) -> {quest.url}", flush=True)
-                page.goto(quest.url, wait_until="domcontentloaded", timeout=60000)
-                page.wait_for_timeout(4000)
-                check_onboarding_wall(page)
-                if detect_captcha(page):
-                    raise CaptchaBlockedError(f"CAPTCHA encountered on quest {quest.slug}")
+                try:
+                    print(f"[QUEST] Visiting {quest.name} ({quest.priority_tier}) -> {quest.url}", flush=True)
+                    page.goto(quest.url, wait_until="domcontentloaded", timeout=60000)
+                    page.wait_for_timeout(4000)
+                    check_onboarding_wall(page)
+                    if detect_captcha(page):
+                        raise CaptchaBlockedError(f"CAPTCHA encountered on quest {quest.slug}")
+                except (CaptchaBlockedError, OnboardingIncompleteError, GmailTokenExpiredError, WrongAccountError):
+                    raise
+                except Exception as q_exc:
+                    print(f"[QUEST SKIP] Error opening {quest.name} ({quest.slug}): {q_exc} — skipping to next quest.", flush=True)
+                    continue
 
                 if mode == "auto_quiz":
                     click_trailmix_mark_complete(page)
@@ -723,11 +728,17 @@ def main() -> None:
                             continue
                         quest_units_processed = True
 
-                        page.goto(unit["url"], wait_until="domcontentloaded", timeout=60000)
-                        page.wait_for_timeout(random.randint(2000, 3500))
-                        check_onboarding_wall(page)
-                        if detect_captcha(page):
-                            raise CaptchaBlockedError(f"CAPTCHA encountered on unit {unit['title']}")
+                        try:
+                            page.goto(unit["url"], wait_until="domcontentloaded", timeout=60000)
+                            page.wait_for_timeout(random.randint(2000, 3500))
+                            check_onboarding_wall(page)
+                            if detect_captcha(page):
+                                raise CaptchaBlockedError(f"CAPTCHA encountered on unit {unit['title']}")
+                        except (CaptchaBlockedError, OnboardingIncompleteError, GmailTokenExpiredError, WrongAccountError):
+                            raise
+                        except Exception as u_exc:
+                            print(f"[UNIT SKIP] Error loading {unit['title']} ({unit['url']}): {u_exc} — continuing autopilot.", flush=True)
+                            continue
 
                         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
                         page.wait_for_timeout(1200)
@@ -757,7 +768,13 @@ def main() -> None:
                                 continue
 
                         if mode == "auto_quiz" and unit_type == "QUIZ":
-                            passed = attempt_auto_quiz(page, unit["title"], unit_body, pre_questions=live_questions)
+                            try:
+                                passed = attempt_auto_quiz(page, unit["title"], unit_body, pre_questions=live_questions)
+                            except (CaptchaBlockedError, OnboardingIncompleteError, GmailTokenExpiredError, WrongAccountError):
+                                raise
+                            except Exception as quiz_exc:
+                                print(f"[UNIT SKIP] Quiz error on {unit['title']}: {quiz_exc} — continuing autopilot.", flush=True)
+                                passed = False
                             if passed:
                                 tracker["units_completed_today"] = int(tracker.get("units_completed_today", 0)) + 1
                                 tracker["total_units_completed"] = int(tracker.get("total_units_completed", 0)) + 1

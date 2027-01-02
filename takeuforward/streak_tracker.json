@@ -1,8 +1,8 @@
 {
   "target_email": "aman.data499@gmail.com",
-  "streak_days": 1,
-  "total_solved": 1,
-  "last_solved_date": "2027-01-01",
-  "last_problem": "226. Distinct Numbers in Each Subarray\nPOTD",
-  "last_problem_url": "https://takeuforward.org/practice/dsa/distinct-numbers-in-each-subarray"
+  "streak_days": 2,
+  "total_solved": 2,
+  "last_solved_date": "2027-01-02",
+  "last_problem": "342. Count number of Nice subarrays\nPOTD",
+  "last_problem_url": "https://takeuforward.org/practice/dsa/count-number-of-nice-subarrays"
 }

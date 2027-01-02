@@ -191,6 +191,42 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
     active_page = page
     start_url = page.url.rstrip("/")
 
+    # 0. Click the exact Solve button inside the "Problem of the day" banner card
+    try:
+        pages_before = len(context.pages)
+        clicked_banner = active_page.evaluate(
+            """() => {
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                let node;
+                while ((node = walker.nextNode())) {
+                    if (/problem of the day/i.test(node.textContent || '')) {
+                        let el = node.parentElement;
+                        for (let i = 0; i < 6 && el; i++) {
+                            const btn = Array.from(el.querySelectorAll('button, a')).find(
+                                b => /^solve/i.test((b.innerText || '').trim())
+                            );
+                            if (btn) {
+                                btn.scrollIntoView({ block: 'center' });
+                                btn.click();
+                                return true;
+                            }
+                            el = el.parentElement;
+                        }
+                    }
+                }
+                return false;
+            }"""
+        )
+        if clicked_banner:
+            active_page.wait_for_timeout(4500)
+            if len(context.pages) > pages_before:
+                active_page = context.pages[-1]
+                active_page.wait_for_load_state("domcontentloaded", timeout=30000)
+                active_page.wait_for_timeout(3000)
+            print(f"[UNSTOP] Clicked POTD banner Solve button -> {active_page.url}", flush=True)
+    except Exception as exc:
+        print(f"[UNSTOP] POTD banner click attempt failed: {exc}", flush=True)
+
     potd_locators = [
         "a:has-text('Problem of the Day')",
         "a:has-text('POTD')",
@@ -204,23 +240,24 @@ def open_todays_potd(page, context) -> tuple[str, str, object]:
         "[class*='potd' i] button, [class*='potd' i] a",
         "text=/Problem of the Day/i",
     ]
-    for sel in potd_locators:
-        loc = active_page.locator(sel)
-        if loc.count() > 0:
-            try:
-                pages_before = len(context.pages)
-                loc.first.scroll_into_view_if_needed(timeout=5000)
-                loc.first.click(timeout=10000)
-                active_page.wait_for_timeout(4500)
-                if len(context.pages) > pages_before:
-                    active_page = context.pages[-1]
-                    active_page.wait_for_load_state("domcontentloaded", timeout=30000)
-                    active_page.wait_for_timeout(3000)
-                if active_page.url.rstrip("/") != start_url or has_code_editor(active_page):
-                    print(f"[UNSTOP] Navigated via selector `{sel}` -> {active_page.url}", flush=True)
-                    break
-            except Exception:
-                continue
+    if active_page.url.rstrip("/") == start_url and not has_code_editor(active_page):
+        for sel in potd_locators:
+            loc = active_page.locator(sel)
+            if loc.count() > 0:
+                try:
+                    pages_before = len(context.pages)
+                    loc.first.scroll_into_view_if_needed(timeout=5000)
+                    loc.first.click(timeout=10000)
+                    active_page.wait_for_timeout(4500)
+                    if len(context.pages) > pages_before:
+                        active_page = context.pages[-1]
+                        active_page.wait_for_load_state("domcontentloaded", timeout=30000)
+                        active_page.wait_for_timeout(3000)
+                    if active_page.url.rstrip("/") != start_url or has_code_editor(active_page):
+                        print(f"[UNSTOP] Navigated via selector `{sel}` -> {active_page.url}", flush=True)
+                        break
+                except Exception:
+                    continue
 
     if active_page.url.rstrip("/") == start_url and not has_code_editor(active_page):
         for cand_url in discovered_api_urls:
@@ -284,6 +321,9 @@ def select_python_language(page) -> None:
         "button:has-text('Python')",
         "div[role='button']:has-text('C++')",
         "div[role='button']:has-text('Java')",
+        "button:has-text('GCC')",
+        "div:has-text('C (GCC')",
+        "[class*='lang' i]",
         "select",
     ):
         loc = page.locator(sel)
@@ -300,7 +340,7 @@ def select_python_language(page) -> None:
                 else:
                     loc.first.click(timeout=4000)
                     page.wait_for_timeout(800)
-                    py_opt = page.locator("text=/^Python\\s*3?$/i").first
+                    py_opt = page.locator("text=/Python/i").first
                     if py_opt.count() > 0:
                         py_opt.click(timeout=4000)
                         page.wait_for_timeout(800)
